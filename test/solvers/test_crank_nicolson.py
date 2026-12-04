@@ -18,6 +18,8 @@ from .models import (
 solvers = pcc.solvers
 Attribute = pcc.DataModelAttribute
 CrankNicolson = solvers.transient.CrankNicolson
+# The default Stefan-Boltzmann constant of a network (CODATA 2018).
+STEFAN_BOLTZMANN = 5.670374419e-8
 
 # Transient of the basic network (conftest.make_basic_tmm) over 1e5 s with a
 # 1000 s step, every node including the boundary one, the reference values of
@@ -161,3 +163,19 @@ class TestConfigurations:
         np.testing.assert_allclose(
             temperatures(basic_tmm, BASIC_DIFFUSIVE), EXPECTED_TEMPERATURES[-1, :4], atol=1e-4
         )
+
+
+class TestStefanBoltzmann:
+    def test_the_outputs_keep_the_constant_of_the_run(self, basic_tmm):
+        solver = run(basic_tmm, end=20000.0)
+        default_end = temperatures(basic_tmm, BASIC_DIFFUSIVE)
+        assert solver.output_model.stefan_boltzmann == STEFAN_BOLTZMANN
+
+        # Read at the next solve, without a new initialize().
+        for number in BASIC_DIFFUSIVE:
+            basic_tmm.nodes.set_T(number, 273.15)
+        basic_tmm.stefan_boltzmann = 2.0 * STEFAN_BOLTZMANN
+        solver.solve()
+        assert solver.converged
+        assert solver.output_model.stefan_boltzmann == 2.0 * STEFAN_BOLTZMANN
+        assert np.all(temperatures(basic_tmm, BASIC_DIFFUSIVE) < default_end - 1.0)

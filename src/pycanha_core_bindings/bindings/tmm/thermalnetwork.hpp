@@ -85,6 +85,18 @@ inline void ThermalNetwork_b(nb::module_ &m) {
       .def("structure_versions", &ThermalNetwork::structure_versions,
            "Snapshot of the structure versions of the nodes and both coupling "
            "containers.")
+      .def_prop_rw(
+          "stefan_boltzmann",
+          [](const ThermalNetwork &self) { return self.stefan_boltzmann(); },
+          [](ThermalNetwork &self, double value) {
+            self.set_stefan_boltzmann(value);
+          },
+          "Stefan-Boltzmann constant [W m^-2 K^-4] of the network: the "
+          "radiative coupling GR_ij carries sigma GR_ij (T_j^4 - T_i^4), in "
+          "the solvers and in flow_radiative() alike. The CODATA 2018 value "
+          "5.670374419e-8 unless set; a model read from another tool may keep "
+          "that tool's value. A value that is not finite and positive raises "
+          "ValueError.")
       .def("flow_conductive",
            static_cast<PairFlowMethod>(&ThermalNetwork::flow_conductive),
            "node_num_1"_a, "node_num_2"_a,

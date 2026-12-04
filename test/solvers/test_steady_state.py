@@ -260,3 +260,29 @@ class TestDerivatives:
             model.formulas.parameters_with_derivatives.remove_parameter(name)
         with pytest.raises(ValueError):
             solver.jacobian()
+
+
+class TestStefanBoltzmann:
+    def test_a_radiator_follows_the_set_constant(self):
+        # Node 1 radiates its load to a sink: load = sigma GR (T^4 - sink^4).
+        sigma, gr, load, sink = 5.67e-8, 0.5, 200.0, 3.0
+        model = pcc.tmm.ThermalMathematicalModel("radiator")
+        node = pcc.tmm.Node(1)
+        node.T = 300.0
+        node.qi = load
+        model.add_node(node)
+        boundary = pcc.tmm.Node(2)
+        boundary.T = sink
+        boundary.type = pcc.NodeType.BOUNDARY
+        model.add_node(boundary)
+        model.add_radiative_coupling(1, 2, gr)
+
+        model.stefan_boltzmann = sigma
+        assert solve(model).converged
+        expected = (sink**4 + load / (sigma * gr)) ** 0.25
+        assert model.nodes.get_T(1) == pytest.approx(expected, abs=1e-6)
+        assert model.flow_radiative(1, 2) == pytest.approx(-load, abs=1e-5)
+        # The check can fail: the default constant is millikelvins away.
+        default_sigma = pcc.tmm.ThermalNetwork().stefan_boltzmann
+        default = (sink**4 + load / (default_sigma * gr)) ** 0.25
+        assert abs(default - expected) > 1e-3

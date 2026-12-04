@@ -410,6 +410,17 @@ inline void register_thermaldata_types(nb::module_ &m) {
           },
           nb::rv_policy::reference_internal,
           "ESATAN user-defined named constants attached to this model.")
+      .def_prop_rw(
+          "stefan_boltzmann",
+          [](const DataModel &self) { return self.stefan_boltzmann(); },
+          [](DataModel &self, double value) {
+            self.set_stefan_boltzmann(value);
+          },
+          "Stefan-Boltzmann constant [W m^-2 K^-4] that flow_radiative() "
+          "applies to the stored radiative couplings: the one of the model "
+          "the data comes from (a transient solver stores its network's with "
+          "every output). The CODATA 2018 value 5.670374419e-8 unless set; a "
+          "value that is not finite and positive raises ValueError.")
       .def_prop_ro(
           "T", [](DataModel &self) -> DenseTimeSeries & { return self.T(); },
           nb::rv_policy::reference_internal, "Temperature time series.")

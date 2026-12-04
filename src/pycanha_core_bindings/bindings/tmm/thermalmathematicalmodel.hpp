@@ -370,6 +370,16 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
             return self.network();
           },
           nb::rv_policy::reference_internal, "Reference to the ThermalNetwork.")
+      .def_prop_rw(
+          "stefan_boltzmann",
+          [](const ThermalMathematicalModel &self) {
+            return self.stefan_boltzmann();
+          },
+          [](ThermalMathematicalModel &self, double value) {
+            self.set_stefan_boltzmann(value);
+          },
+          "Stefan-Boltzmann constant [W m^-2 K^-4] of the network, see "
+          "ThermalNetwork.stefan_boltzmann.")
       .def_prop_ro(
           "network_ptr",
           [](ThermalMathematicalModel &self) { return self.network_ptr(); },
