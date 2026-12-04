@@ -211,7 +211,10 @@ inline void register_setting_enums(nb::module_ &m) {
   // Qualified: pycanha::Origin (who wrote a formula or a table) is another
   // enum, and the using-directive above makes both visible here.
   using SettingOrigin = pycanha::solvers::Origin;
-  nb::enum_<SettingOrigin> origin(m, "Origin", "Where an effective setting value comes from.");
+  nb::enum_<SettingOrigin> origin(
+      m, "Origin",
+      "Where an effective setting value comes from. Not to be confused with "
+      "parameters.Origin, who wrote a formula or a table.");
   origin.value("DEFAULT", SettingOrigin::DEFAULT, "The solver's default.")
       .value("USER", SettingOrigin::USER, "Set in the Settings.")
       .value("AUTO_CONFIGURE", SettingOrigin::AUTO_CONFIGURE,

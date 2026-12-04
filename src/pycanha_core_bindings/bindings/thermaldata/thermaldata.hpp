@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -67,6 +68,11 @@ inline void register_thermaldata_types(nb::module_ &m) {
              "Extrapolate linearly from the boundary slope.")
       .value("THROW", ExtrapolationMethod::Throw,
              "Raise an error if the query is out of range.")
+      .value("PERIODIC", ExtrapolationMethod::Periodic,
+             "The data repeats with the period x_last - x_first. The table "
+             "needs at least two points and equal first and last values: "
+             "writing data that breaks this, or selecting PERIODIC for such "
+             "data, raises ValueError and changes nothing.")
       .export_values();
 
   // ── LookupTable1D ─────────────────────────────────────────────────────
@@ -109,7 +115,25 @@ inline void register_thermaldata_types(nb::module_ &m) {
                    &LookupTable1D::set_extrapolation_method,
                    "Extrapolation method used outside the data range.")
       .def("set_data", &LookupTable1D::set_data, "x"_a, "y"_a,
-           "Replace the x and y data arrays.");
+           "Replace the x and y data arrays.")
+      .def(
+          "assign_x",
+          [](LookupTable1D &self, const Eigen::VectorXd &x) {
+            self.assign_x(std::span<const double>(x.data(), static_cast<std::size_t>(x.size())));
+          },
+          "x"_a,
+          "Overwrite the x values in the existing storage. The size must not "
+          "change and x must stay strictly increasing; nothing is written when "
+          "a check fails (ValueError).")
+      .def(
+          "assign_y",
+          [](LookupTable1D &self, const Eigen::VectorXd &y) {
+            self.assign_y(std::span<const double>(y.data(), static_cast<std::size_t>(y.size())));
+          },
+          "y"_a,
+          "Overwrite the y values in the existing storage. The size must not "
+          "change and the first and last values of a PERIODIC table must stay "
+          "equal; nothing is written when a check fails (ValueError).");
 
   // ── LookupTableVec1D ──────────────────────────────────────────────────
 

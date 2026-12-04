@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <exception>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -10,10 +11,12 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include <nanobind/eigen/dense.h>
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
@@ -28,6 +31,7 @@
 #include "pycanha-core/parameters/entity.hpp"
 #include "pycanha-core/parameters/formula.hpp"
 #include "pycanha-core/parameters/formulas.hpp"
+#include "pycanha-core/parameters/origin.hpp"
 #include "pycanha-core/parameters/parameters.hpp"
 #include "pycanha-core/parameters/table.hpp"
 #include "pycanha-core/thermaldata/lookup_table.hpp"
@@ -88,10 +92,39 @@ nb::typed<nb::list, typename Items::value_type> kept_list(const Items &items, nb
   return nb::typed<nb::list, typename Items::value_type>(std::move(list));
 }
 
+// The values of the slots of a formula template, by slot name.
+using NodeValues = std::map<std::string, pycanha::bindings::tmm::InArray<pycanha::NodeNum>>;
+using NumberValues = std::map<std::string, pycanha::bindings::tmm::DoubleArray>;
+
+// Views of `values`, valid while they are.
+inline std::vector<pycanha::NodeSlot> node_slots(const NodeValues &values) {
+  std::vector<pycanha::NodeSlot> slots;
+  slots.reserve(values.size());
+  for (const auto &[name, array] : values) {
+    slots.push_back({.name = name, .values = pycanha::bindings::tmm::span_of(array)});
+  }
+  return slots;
+}
+
+inline std::vector<pycanha::NumberSlot> number_slots(const std::optional<NumberValues> &values) {
+  std::vector<pycanha::NumberSlot> slots;
+  if (!values.has_value()) {
+    return slots;
+  }
+  slots.reserve(values->size());
+  for (const auto &[name, array] : *values) {
+    slots.push_back({.name = name, .values = pycanha::bindings::tmm::span_of(array)});
+  }
+  return slots;
+}
+
 inline void register_parameters(nb::module_ &m) {
   using pycanha::LookupTable1D;
+  using pycanha::Origin;
   using pycanha::Parameters;
   using pycanha::Table;
+  using pycanha::TableGeneration;
+  using pycanha::TableRange;
   using pycanha::bindings::tmm::DoubleArray;
   using pycanha::bindings::tmm::span_of;
 
@@ -128,6 +161,52 @@ inline void register_parameters(nb::module_ &m) {
         [](const auto &item) -> nb::object { return nb::cast(item); }, value);
   };
 
+  nb::enum_<Origin> origin(
+      m, "Origin",
+      "Who wrote a formula or a table. A generator owns what it wrote under "
+      "its origin: a regeneration removes or overwrites it, then writes it "
+      "again. Anything added one at a time is a user formula or table. Not "
+      "to be confused with solvers.Origin, where the value of a solver "
+      "setting comes from.");
+  origin.value("USER", Origin::user, "Added one at a time.")
+      .value("CONDUCTION_BUILDER", Origin::conduction_builder,
+             "The conduction builder that turns the geometry into the network.")
+      .value("ETMS_READER", Origin::etms_reader,
+             "The reader of geometry models in the .erg / .etms format.")
+      .value("ESATAN_TMM_READER", Origin::esatan_tmm_reader,
+             "The reader of thermal model input files (.d).")
+      .value("STEPTAS_GMM_READER", Origin::steptas_gmm_reader,
+             "The reader of geometry models in the STEP-TAS format.")
+      .value("ORBITAL_LOADS", Origin::orbital_loads,
+             "The writer of the loads of an orbit, as tables against time.");
+
+  nb::enum_<TableGeneration>(m, "TableGeneration",
+                             "What a generator's table write did "
+                             "(Parameters.add_generated_table).")
+      .value("ADDED", TableGeneration::added, "The table was added.")
+      .value("OVERWRITTEN", TableGeneration::overwritten,
+             "A generated table of the same name had its data replaced.")
+      .value("KEPT_USER", TableGeneration::kept_user,
+             "A user table of the same name exists; it stays and nothing was "
+             "written.");
+
+  nb::class_<TableRange>(
+      m, "TableRange",
+      "A table whose arguments went outside its x range since the last "
+      "reset: when it happened first and how far the arguments went.")
+      .def_ro("table", &TableRange::table, "The table's name.")
+      .def_ro("first_time", &TableRange::first_time,
+              "The model time of the first query outside the range; NaN when "
+              "the parameters have no \"time\".")
+      .def_ro("first_argument", &TableRange::first_argument,
+              "The argument of that query.")
+      .def_ro("min_argument", &TableRange::min_argument,
+              "The smallest argument seen outside the range.")
+      .def_ro("max_argument", &TableRange::max_argument,
+              "The largest argument seen outside the range.")
+      .def_ro("x_min", &TableRange::x_min, "The first x of the table.")
+      .def_ro("x_max", &TableRange::x_max, "The last x of the table.");
+
   nb::class_<Table>(
       m, "Table",
       "A named 1D table of a Parameters store.\n\n"
@@ -147,6 +226,7 @@ inline void register_parameters(nb::module_ &m) {
       .def_prop_ro("evaluated_at", &Table::evaluated_at,
                    "The parameter the table is evaluated at, or \"\" for a "
                    "table that is only called from formulas.")
+      .def_prop_ro("origin", &Table::origin, "Who wrote the table (Origin).")
       .def("evaluate", &Table::evaluate, "argument"_a,
            "The value at argument, without recording a query outside the "
            "range.")
@@ -217,6 +297,13 @@ inline void register_parameters(nb::module_ &m) {
            "and the value is published as a parameter with the table's name. "
            "Raises ValueError for a refused name or argument and RuntimeError "
            "while the structure is locked (during a solve).")
+      .def("add_generated_table", &Parameters::add_generated_table, "origin"_a,
+           "name"_a, "lookup_table"_a, "evaluated_at"_a = std::string{},
+           "Add or replace a table written by a generator (any origin but "
+           "USER, which raises ValueError). A user table of the same name "
+           "stays and the call logs a WARN (KEPT_USER); a generated table of "
+           "the same name, of any origin, has its data and origin replaced "
+           "(OVERWRITTEN). Every write is a structural change.")
       .def("remove_table", &Parameters::remove_table, "name"_a,
            "Remove a table; False when there is none. Formulas that call it "
            "are reported by the next validation.")
@@ -259,7 +346,13 @@ inline void register_parameters(nb::module_ &m) {
           "change and x must stay strictly increasing.")
       .def("update_evaluated_tables", &Parameters::update_evaluated_tables,
            "Look up every table evaluated at a parameter and publish its "
-           "value.");
+           "value.")
+      .def("table_ranges", &Parameters::table_ranges,
+           "The tables queried outside their range since the last reset (a "
+           "solve resets them when it starts). Linear extrapolation is never "
+           "reported, and a Periodic table has no outside.")
+      .def("reset_table_ranges", &Parameters::reset_table_ranges,
+           "Forget the queries outside the range recorded so far.");
 }
 
 inline void register_entities(nb::module_ &m) {
@@ -397,10 +490,15 @@ inline void register_formulas(nb::module_ &m) {
   using pycanha::DerivativeParameterRegistry;
   using pycanha::Entity;
   using pycanha::ExpressionFormula;
+  using pycanha::FailedFormula;
   using pycanha::Formula;
   using pycanha::FormulaDependencies;
   using pycanha::FormulaKind;
   using pycanha::Formulas;
+  using pycanha::FormulaTemplate;
+  using pycanha::GeneratedFormula;
+  using pycanha::GenerationReport;
+  using pycanha::Origin;
   using pycanha::Parameters;
   using pycanha::ThermalNetwork;
   using PythonFunction = nb::typed<nb::callable, double()>;
@@ -454,6 +552,9 @@ inline void register_formulas(nb::module_ &m) {
           "entity", [](const Formula &self) -> Entity { return self.entity(); },
           nb::keep_alive<0, 1>(), "The target entity (a copy).")
       .def_prop_ro("kind", &Formula::kind, "What the formula reads (FormulaKind).")
+      .def_prop_ro("origin", &Formula::origin,
+                   "Who wrote the formula (Origin): USER for one added one at "
+                   "a time, the generator's origin otherwise.")
       .def_prop_ro(
           "parameter_dependencies",
           [](const Formula &self) { return self.parameter_dependencies(); },
@@ -599,6 +700,57 @@ inline void register_formulas(nb::module_ &m) {
           "Table name, as written in the formulas -> targets of the "
           "formulas that call it.");
 
+  nb::class_<GeneratedFormula>(m, "GeneratedFormula",
+                               "One formula a generator writes: the target and "
+                               "the expression.")
+      .def(
+          "__init__",
+          [](GeneratedFormula *self, const Entity &target, std::string expression) {
+            new (self) GeneratedFormula{target, std::move(expression)};
+          },
+          "target"_a, "expression"_a, "A formula for target.")
+      .def_rw("target", &GeneratedFormula::target, "The target entity.")
+      .def_rw("expression", &GeneratedFormula::expression, "The expression.");
+
+  nb::class_<FailedFormula>(m, "FailedFormula",
+                            "A generated formula that was not added, and why.")
+      .def_ro("target", &FailedFormula::target, "The target entity.")
+      .def_ro("message", &FailedFormula::message, "Why it was refused.");
+
+  nb::class_<GenerationReport>(m, "GenerationReport",
+                               "What Formulas.add_generated_formulas did with "
+                               "each formula it was given.")
+      .def_ro("added", &GenerationReport::added,
+              "Added where the target had no formula.")
+      .def_ro("replaced", &GenerationReport::replaced,
+              "Added in place of a generated formula (of any origin) on the "
+              "same target, which was removed.")
+      .def_ro("kept_user", &GenerationReport::kept_user,
+              "Not added because the target already had a user formula, which "
+              "stays.")
+      .def_prop_ro(
+          "failed",
+          [](const GenerationReport &self) { return kept_list(self.failed, nb::find(self)); },
+          "Not added because the expression was refused or reads an entity "
+          "that does not exist; a formula already on the target stays.");
+
+  nb::class_<FormulaTemplate>(
+      m, "FormulaTemplate",
+      "A formula written once for many formulas, with named slots: {a} inside "
+      "an entity (T{a}, GL({a},{b})) takes a node number, {g} on its own a "
+      "number. The target must be one entity, e.g. target \"GL({a},{b})\" "
+      "with expression \"{g} * k_al((T{a} + T{b}) / 2)\". Every formula of a "
+      "template has the same shape: it is parsed once.")
+      .def(
+          "__init__",
+          [](FormulaTemplate *self, std::string target, std::string expression) {
+            new (self) FormulaTemplate{std::move(target), std::move(expression)};
+          },
+          "target"_a, "expression"_a, "A template of target = expression.")
+      .def_rw("target", &FormulaTemplate::target, "The target, with slots.")
+      .def_rw("expression", &FormulaTemplate::expression,
+              "The expression, with slots.");
+
   nb::class_<Formulas>(
       m, "Formulas",
       "The formulas of a model, in insertion order, at most one per target.\n\n"
@@ -700,6 +852,48 @@ inline void register_formulas(nb::module_ &m) {
           },
           "entity"_a, "function"_a,
           "Add a callable formula to a target written as text.")
+      .def(
+          "add_formulas",
+          [](Formulas &self, const FormulaTemplate &formula_template, const NodeValues &nodes,
+             const std::optional<NumberValues> &numbers) {
+            const auto node_values = node_slots(nodes);
+            const auto number_values = number_slots(numbers);
+            self.add_formulas(formula_template, node_values, number_values);
+          },
+          "template"_a, "nodes"_a, "numbers"_a = nb::none(),
+          "Add one user formula per slot value, all of the template's shape. "
+          "nodes maps each node slot of the template to its node numbers, "
+          "numbers each number slot to its values; all of the same length. "
+          "Every formula is checked first: on a problem (a target that already "
+          "has a formula or appears twice, an entity read that does not exist) "
+          "nothing is added. Raises ValueError, also for a malformed call.")
+      .def(
+          "add_generated_formulas",
+          [](Formulas &self, Origin origin, const std::vector<GeneratedFormula> &formulas) {
+            return self.add_generated_formulas(origin, formulas);
+          },
+          "origin"_a, "formulas"_a, nb::keep_alive<0, 1>(),
+          "Add the formulas a generator writes, in order, with their origin "
+          "(any but USER, which raises ValueError). On a target that already "
+          "has a formula, a user formula stays and the generated one is "
+          "dropped; a generated formula, of any origin, is replaced and the "
+          "new one goes to the end of the list. A refused formula is skipped "
+          "and reported.")
+      .def(
+          "add_generated_formulas",
+          [](Formulas &self, Origin origin, const FormulaTemplate &formula_template,
+             const NodeValues &nodes, const std::optional<NumberValues> &numbers) {
+            const auto node_values = node_slots(nodes);
+            const auto number_values = number_slots(numbers);
+            return self.add_generated_formulas(origin, formula_template, node_values,
+                                               number_values);
+          },
+          "origin"_a, "template"_a, "nodes"_a, "numbers"_a = nb::none(), nb::keep_alive<0, 1>(),
+          "The same, for one formula per slot value of a template (see "
+          "add_formulas). A malformed call raises ValueError and adds nothing.")
+      .def("remove_formulas", &Formulas::remove_formulas, "origin"_a,
+           "Remove every formula of origin in one pass and return how many. A "
+           "regeneration calls it before writing its formulas again.")
       .def("remove_formula",
            static_cast<bool (Formulas::*)(const Entity &) noexcept>(
                &Formulas::remove_formula),
