@@ -92,6 +92,7 @@ NB_MODULE(pycanha_core, m) {
   Geometry_b(gmm_submodule);
   GeometryItem_b(gmm_submodule);
   GeometryGroup_b(gmm_submodule);
+  CutSense_b(gmm_submodule);
   GeometryGroupCutted_b(gmm_submodule);
   is_closed_solid_b(gmm_submodule);
 
