@@ -1,5 +1,6 @@
 #pragma once
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/vector.h>
 
@@ -15,7 +16,8 @@ using namespace pycanha::gmm;
 // Per-primitive thermal discretization: the two UV cut vectors, the two
 // per-physics active-side selectors, plus per-side (front = side1, back =
 // side2) thickness, color, bulk/optical material, and the four int32 fields
-// driving face -> tmm-node assignment.
+// plus an optional direction-2 step per side driving face -> tmm-node
+// assignment.
 // Validation is enforced in the C++ setters (invalid state throws).
 
 inline void ActiveSide_b(nb::module_& m) {
@@ -125,13 +127,29 @@ inline void ThermalMesh_b(nb::module_& m) {
                    "Front-side base node number (-1 = no node).")
       .def_prop_rw("node1_step", &ThermalMesh::get_node1_step,
                    &ThermalMesh::set_node1_step,
-                   "Front-side per-face node increment.")
+                   "Front-side per-face node increment (along direction 1 "
+                   "when node1_dir2_step is set).")
       .def_prop_rw("node2_start", &ThermalMesh::get_node2_start,
                    &ThermalMesh::set_node2_start,
                    "Back-side base node number (-1 = no node).")
       .def_prop_rw("node2_step", &ThermalMesh::get_node2_step,
                    &ThermalMesh::set_node2_step,
-                   "Back-side per-face node increment.")
+                   "Back-side per-face node increment (along direction 1 "
+                   "when node2_dir2_step is set).")
+      .def_prop_rw(
+          "node1_dir2_step", &ThermalMesh::get_node1_dir2_step,
+          &ThermalMesh::set_node1_dir2_step,
+          "Front-side node increment along direction 2; None (default) = "
+          "node1_step * (n1 - 1), the faces numbered consecutively.")
+      .def_prop_rw(
+          "node2_dir2_step", &ThermalMesh::get_node2_dir2_step,
+          &ThermalMesh::set_node2_dir2_step,
+          "Back-side node increment along direction 2; None (default) = "
+          "node2_step * (n1 - 1), the faces numbered consecutively.")
+      .def("node_step", &ThermalMesh::node_step, "direction"_a, "side"_a,
+           "Node increment between neighbouring faces along direction 1 or 2 "
+           "on side 1 or 2, as node_of applies it.")
       .def("node_of", &ThermalMesh::node_of, "i"_a, "j"_a, "side"_a,
-           "Node number for the face at subdivision (i, j) on side 1 or 2.");
+           "Node number for the face at subdivision (i, j) on side 1 or 2: "
+           "start + i * (direction-1 step) + j * (direction-2 step).");
 }
