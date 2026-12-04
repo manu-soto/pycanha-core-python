@@ -179,3 +179,53 @@ class TestStefanBoltzmann:
         assert solver.converged
         assert solver.output_model.stefan_boltzmann == 2.0 * STEFAN_BOLTZMANN
         assert np.all(temperatures(basic_tmm, BASIC_DIFFUSIVE) < default_end - 1.0)
+
+
+class TestEsatanIteration:
+    def test_the_steps_converge_to_the_reference(self, basic_tmm):
+        solver = run(basic_tmm, iteration_method=solvers.IterationMethod.ESATAN)
+        assert solver.iteration_method == solvers.IterationMethod.ESATAN
+        assert solver.converged
+        # Node by node, without a matrix.
+        assert solver.report().factorizations == 0
+        np.testing.assert_allclose(temperature_series(solver).values, EXPECTED_TEMPERATURES, atol=1e-4)
+
+    def test_the_callbacks_see_the_iteration(self, basic_tm):
+        solver = basic_tm.solvers.transient.crank_nicolson
+        solver.set_settings(
+            solvers.Settings(
+                iteration_method=solvers.IterationMethod.ESATAN, tolerance=1e-9, max_iterations=100
+            )
+        )
+        solver.set_simulation_time(0.0, 3000.0, 1000.0, 1000.0)
+        seen = []
+        taken = []
+        basic_tm.callbacks.solver_loop = lambda context: seen.append(context.solver.iteration)
+        basic_tm.callbacks.after_timestep = lambda context: taken.append(context.solver.iteration)
+        solver.initialize()
+        solver.solve()
+        # Once before the first step; then in each step 0 at its start and
+        # 1 .. n before its n iterations, which after_timestep sees.
+        expected = [0]
+        for iterations in taken:
+            expected += [0, *range(1, iterations + 1)]
+        assert len(taken) == 3
+        assert seen == expected
+        assert sum(taken) == solver.report().iterations
+
+    def test_the_factorization_settings_do_not_apply(self):
+        context = solvers.ResolveContext()
+        context.solver_type = solvers.SolverType.CRANK_NICOLSON
+        settings = solvers.Settings(
+            time_step=1.0,
+            iteration_method=solvers.IterationMethod.ESATAN,
+            relaxation=0.5,
+            storage=solvers.Storage.DENSE,
+        )
+        resolved = solvers.resolve(settings, context)
+        assert resolved.iteration_method == solvers.IterationMethod.ESATAN
+        assert sorted(entry.name for entry in resolved.not_applied) == ["relaxation", "storage"]
+        assert str(solvers.IterationMethod.ESATAN) == "ESATAN"
+        assert solvers.Settings(iteration_method=solvers.IterationMethod.ESATAN).to_dict() == {
+            "iteration_method": "ESATAN"
+        }

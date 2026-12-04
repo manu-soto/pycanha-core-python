@@ -33,6 +33,12 @@ constexpr const char *set_simulation_time_doc =
 constexpr const char *output_model_doc =
     "The output model of the last initialize(), in the model's thermal data.";
 
+constexpr const char *iteration_doc =
+    "The iteration of the current time step: 0 in the solver_loop callback "
+    "at the start of a step (and before the first step); k in the one before "
+    "iteration k of the step's end; in after_timestep, the iterations the "
+    "step took.";
+
 inline void register_steady(nb::module_ &m) {
   using pycanha::ThermalMathematicalModel;
   using pycanha::bindings::utils::LogDrainGuard;
@@ -165,7 +171,8 @@ inline void register_transient(nb::module_ &m) {
       .def_prop_ro(
           "output_model",
           [](CrankNicolson &self) -> DataModel & { return self.output_model(); },
-          nb::rv_policy::reference_internal, output_model_doc);
+          nb::rv_policy::reference_internal, output_model_doc)
+      .def_prop_ro("iteration", &CrankNicolson::iteration, iteration_doc);
   add_setting_attributes(cls, SolverType::CRANK_NICOLSON);
 }
 
@@ -206,6 +213,9 @@ inline void register_sensitivity(nb::module_ &m) {
           "output_model",
           [](JacobianPropagation &self) -> DataModel & { return self.output_model(); },
           nb::rv_policy::reference_internal, output_model_doc)
+      .def_prop_ro(
+          "iteration", [](const JacobianPropagation &self) { return self.iteration(); },
+          iteration_doc)
       .def_prop_ro("parameter_names", &JacobianPropagation::parameter_names,
                    "Parameters the parameter formulas depend on, in first-use order.")
       .def_prop_ro("derivative_parameter_names",

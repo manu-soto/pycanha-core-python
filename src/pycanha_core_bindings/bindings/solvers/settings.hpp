@@ -185,6 +185,24 @@ inline void register_setting_enums(nb::module_ &m) {
              "when C is linear in T over the step.");
   add_enum_str(capacity_scheme);
 
+  nb::enum_<IterationMethod> iteration_method(
+      m, "IterationMethod",
+      "How the iterations of a Crank-Nicolson time step reach the "
+      "temperatures at its end.");
+  iteration_method
+      .value("DIRECT", IterationMethod::DIRECT,
+             "Each iteration solves the whole network, linearised at the last "
+             "iterate, with a direct factorization (see storage and backend).")
+      .value("ESATAN", IterationMethod::ESATAN,
+             "ESATAN-TMS's own iteration of a Crank-Nicolson step, node by "
+             "node, so that a callback between iterations sees the "
+             "temperatures ESATAN's user logic sees at the same iteration: a "
+             "forward step from the start of the step, then Gauss-Seidel "
+             "sweeps (nodes with capacity in ascending node number, then "
+             "those without, which are balanced), the fourth sweep "
+             "extrapolated with Aitken's formula.");
+  add_enum_str(iteration_method);
+
   nb::enum_<RelaxationMode> relaxation_mode(
       m, "RelaxationMode",
       "How an iteration of the steady state, or of a time step, moves the "
@@ -313,6 +331,7 @@ inline void register_settings_class(nb::module_ &m) {
           "__init__",
           [](Settings *self, std::optional<SolverType> solver_type,
              std::optional<double> tolerance, std::optional<int> max_iterations,
+             std::optional<IterationMethod> iteration_method,
              std::optional<double> relaxation,
              std::optional<RelaxationMode> relaxation_mode,
              std::optional<Storage> storage, std::optional<Backend> backend,
@@ -332,6 +351,7 @@ inline void register_settings_class(nb::module_ &m) {
             settings->solver_type = solver_type;
             settings->tolerance = tolerance;
             settings->max_iterations = max_iterations;
+            settings->iteration_method = iteration_method;
             settings->relaxation = relaxation;
             settings->relaxation_mode = relaxation_mode;
             settings->storage = storage;
@@ -360,7 +380,8 @@ inline void register_settings_class(nb::module_ &m) {
             }
           },
           nb::kw_only(), "solver_type"_a = nb::none(), "tolerance"_a = nb::none(),
-          "max_iterations"_a = nb::none(), "relaxation"_a = nb::none(),
+          "max_iterations"_a = nb::none(), "iteration_method"_a = nb::none(),
+          "relaxation"_a = nb::none(),
           "relaxation_mode"_a = nb::none(), "storage"_a = nb::none(),
           "backend"_a = nb::none(), "factorization"_a = nb::none(),
           "reuse_factors"_a = nb::none(), "reuse_tolerance"_a = nb::none(),
@@ -378,6 +399,8 @@ inline void register_settings_class(nb::module_ &m) {
               "values.")
       .def_rw("tolerance", &Settings::tolerance, setting_doc("tolerance"))
       .def_rw("max_iterations", &Settings::max_iterations, setting_doc("max_iterations"))
+      .def_rw("iteration_method", &Settings::iteration_method,
+              setting_doc("iteration_method"))
       .def_rw("relaxation", &Settings::relaxation, setting_doc("relaxation"))
       .def_rw("relaxation_mode", &Settings::relaxation_mode, setting_doc("relaxation_mode"))
       .def_rw("storage", &Settings::storage, setting_doc("storage"))
@@ -527,6 +550,8 @@ inline void register_resolution(nb::module_ &m) {
       .def_ro("tolerance", &ResolvedSettings::tolerance, setting_doc("tolerance"))
       .def_ro("max_iterations", &ResolvedSettings::max_iterations,
               setting_doc("max_iterations"))
+      .def_ro("iteration_method", &ResolvedSettings::iteration_method,
+              setting_doc("iteration_method"))
       .def_ro("relaxation", &ResolvedSettings::relaxation, setting_doc("relaxation"))
       .def_ro("relaxation_mode", &ResolvedSettings::relaxation_mode,
               setting_doc("relaxation_mode"))

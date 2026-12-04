@@ -147,6 +147,7 @@ void add_setting_attributes(Cls &cls, pycanha::solvers::SolverType type) {
   using pycanha::solvers::Settings;
   add_setting_attribute<&Settings::tolerance>(cls, "tolerance", type);
   add_setting_attribute<&Settings::max_iterations>(cls, "max_iterations", type);
+  add_setting_attribute<&Settings::iteration_method>(cls, "iteration_method", type);
   add_setting_attribute<&Settings::relaxation>(cls, "relaxation", type);
   add_setting_attribute<&Settings::relaxation_mode>(cls, "relaxation_mode", type);
   add_setting_attribute<&Settings::storage>(cls, "storage", type);

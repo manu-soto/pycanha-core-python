@@ -159,6 +159,10 @@ Enumerations
    :members:
    :undoc-members:
 
+.. autoclass:: IterationMethod
+   :members:
+   :undoc-members:
+
 .. autoclass:: Mutability
    :members:
    :undoc-members:

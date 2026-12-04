@@ -29,6 +29,7 @@ OTHER_PROPERTIES = {
     "uses_cholesky",
     "num_factorizations",
     "iterations",
+    "iteration",
     "output_model",
     "parameter_names",
     "derivative_parameter_names",
