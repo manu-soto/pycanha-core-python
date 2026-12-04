@@ -32,6 +32,7 @@ OTHER_PROPERTIES = {
     "output_model",
     "parameter_names",
     "derivative_parameter_names",
+    "retracer",
 }
 
 

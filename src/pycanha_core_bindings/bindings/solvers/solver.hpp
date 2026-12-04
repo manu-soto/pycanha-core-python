@@ -11,12 +11,14 @@
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/set.h>
+#include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
 
 #include "bindings/solvers/report.hpp"
 #include "bindings/solvers/settings.hpp"
 #include "bindings/utils/logger.hpp"
+#include "pycanha-core/solvers/retracer.hpp"
 #include "pycanha-core/solvers/settings.hpp"
 #include "pycanha-core/solvers/solver.hpp"
 
@@ -184,6 +186,14 @@ inline void register_solver_base(nb::module_ &m) {
 
   register_group_views(m);
 
+  nb::class_<pycanha::solvers::Retracer>(
+      m, "Retracer",
+      "Radiative couplings recomputed during a solve, attached with "
+      "Solver.set_retracer(). The solver calls it before every model callback "
+      "(so the order at a callback is retracer, formulas, user callbacks) and "
+      "after every linear solve, to accept convergence. The implementation is "
+      "pycanha_core.radiative.RadiativeRetracer.");
+
   nb::class_<Solver>(
       m, "Solver",
       "Base of every solver type.\n\n"
@@ -230,6 +240,15 @@ inline void register_solver_base(nb::module_ &m) {
                    "Whether initialize() has run (and deinitialize() not since).")
       .def_prop_ro("converged", &Solver::converged,
                    "The last solve() converged in every iteration loop.")
+      .def("set_retracer", &Solver::set_retracer, "retracer"_a.none(),
+           "Attach a retracer (see Retracer), or detach it with None. Raises "
+           "ValueError for JacobianPropagation, whose sensitivities would miss "
+           "the couplings that depend on the temperatures through a retracer, "
+           "and on a solver initialised with fixed_couplings.")
+      .def_prop_ro(
+          "retracer",
+          [](const Solver &self) { return self.retracer(); },
+          "The attached retracer, or None.")
       .def(
           "report", [](const Solver &self) -> SolverReport { return self.report(); },
           "A copy of what the last solve() did; initialize() clears it.")

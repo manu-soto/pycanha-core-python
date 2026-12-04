@@ -131,6 +131,28 @@ Memory sizing
 
 .. autofunction:: estimate_memory
 
+Temperature-dependent emissivity
+--------------------------------
+
+A :class:`RadiativeRetracer` attached to a solver
+(:meth:`pycanha_core.solvers.Solver.set_retracer`) traces the IR couplings
+again as the temperatures move, with the emissivity of each face read from the
+table its material names
+(:attr:`pycanha_core.gmm.OpticalMaterial.emissivity_ir_table`).
+
+.. autoclass:: RadiativeRetracer
+   :members:
+   :special-members: __init__
+   :exclude-members: __dict__, __weakref__, __module__
+
+.. autoclass:: PatternState
+   :members:
+   :undoc-members:
+
+.. autoclass:: RetracerStatistics
+   :members:
+   :exclude-members: __dict__, __weakref__, __module__
+
 Gebhart services (CPU)
 ----------------------
 

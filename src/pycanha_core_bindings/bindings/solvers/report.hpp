@@ -107,6 +107,14 @@ inline void register_report(nb::module_ &m) {
       .def_ro("last_relaxation", &SolverReport::last_relaxation,
               "The factor of the last iteration that did not take the whole "
               "change; 1 when every iteration took it.")
+      .def_ro("retraces", &SolverReport::retraces,
+              "With a retracer: the traces it made during the solve.")
+      .def_ro("overflow_couplings", &SolverReport::overflow_couplings,
+              "With a retracer: the couplings of its last trace that have no "
+              "slot in the model's radiative matrices and were carried as an "
+              "internal load.")
+      .def_ro("overflow_share", &SolverReport::overflow_share,
+              "Their sum over the sum of every coupling of that trace.")
       .def_ro("factorizations", &SolverReport::factorizations,
               "Numerical factorizations.")
       .def_ro("solves", &SolverReport::solves,
