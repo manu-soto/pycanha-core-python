@@ -14,6 +14,7 @@
 #include <nanobind/stl/string_view.h>
 #include <nanobind/stl/vector.h>
 
+#include "bindings/parameters/parameters.hpp"
 #include "bindings/tmm/bulk.hpp"
 #include "bindings/utils/logger.hpp"
 #include "pycanha-core/conduction/options.hpp"
@@ -21,7 +22,6 @@
 #include "pycanha-core/io/esatan.hpp"
 #include "pycanha-core/parameters/formulas.hpp"
 #include "pycanha-core/parameters/parameters.hpp"
-#include "pycanha-core/parameters/variable.hpp"
 #include "pycanha-core/solvers/callback_registry.hpp"
 #include "pycanha-core/solvers/solver_registry.hpp"
 #include "pycanha-core/thermaldata/dense_time_series.hpp"
@@ -109,46 +109,114 @@ inline void register_entities_helper(nb::module_ &m) {
 }
 
 // ThermalMathematicalModel stores Python callables inside C++ std::function
-// members, holding strong references that Python's cyclic garbage collector
-// cannot see. A callback that (directly or through other objects) refers back
-// to the model creates an uncollectable cycle, so the model and everything it
-// pins would stay alive until interpreter shutdown, where nanobind reports
-// them as leaked. These GC hooks expose (tp_traverse) and release (tp_clear)
-// those hidden references so such cycles are collected normally.
-inline int tmm_tp_traverse(PyObject *self, visitproc visit, void *arg) {
-  Py_VISIT(Py_TYPE(self));
-  if (!nb::inst_ready(self)) {
-    return 0;
-  }
-  auto *model = nb::inst_ptr<pycanha::ThermalMathematicalModel>(self);
+// members, and its formulas may call Python functions (callable formulas),
+// holding strong references that Python's cyclic garbage collector cannot
+// see. A callback that (directly or through other objects) refers back to the
+// model creates an uncollectable cycle, so the model and everything it pins
+// would stay alive until interpreter shutdown, where nanobind reports them as
+// leaked. These GC hooks expose (tp_traverse) and release (tp_clear) those
+// hidden references so such cycles are collected normally.
+//
+// Each reference is visited by exactly one Python object, the one that owns
+// the C++ object holding it: a model created from Python visits its own; the
+// model a ThermalModel created is visited by the ThermalModel (its wrappers,
+// ThermalModel.tmm, own nothing); the functions of a Formulas created from
+// Python are visited by that Formulas (see python_formulas.hpp). Visiting a
+// reference twice would let the collector free objects still in use.
+namespace model_gc {
+
+template <typename Visit>
+int visit_model_functions(pycanha::ThermalMathematicalModel &model, Visit &&visit) {
   using FunctionCaster = nb::detail::type_caster<std::function<void()>>;
   for (const std::function<void()> *slot :
-       {&model->python_apply_formulas,
-        &model->python_extern_callback_solver_loop,
-        &model->python_extern_callback_transient_time_change,
-        &model->python_extern_callback_transient_after_timestep}) {
+       {&model.python_extern_callback_solver_loop,
+        &model.python_extern_callback_transient_time_change,
+        &model.python_extern_callback_transient_after_timestep}) {
     if (const auto *wrapper = slot->target<FunctionCaster::pyfunc_wrapper_t>()) {
-      Py_VISIT(wrapper->f);
+      if (const int result = visit(wrapper->f); result != 0) {
+        return result;
+      }
     }
+  }
+  if (!pycanha::bindings::parameters::held_from_python(model.formulas_ptr())) {
+    return pycanha::bindings::parameters::for_each_python_function(model.formulas(), visit);
   }
   return 0;
 }
 
-inline int tmm_tp_clear(PyObject *self) {
-  if (!nb::inst_ready(self)) {
+inline void release_model_functions(pycanha::ThermalMathematicalModel &model) {
+  model.python_extern_callback_solver_loop = []() {};
+  model.python_extern_callback_transient_time_change = []() {};
+  model.python_extern_callback_transient_after_timestep = []() {};
+  if (!pycanha::bindings::parameters::held_from_python(model.formulas_ptr())) {
+    pycanha::bindings::parameters::release_python_functions(model.formulas());
+  }
+}
+
+// The model a ThermalModel created in C++, or null for one created from
+// Python (which its own Python object owns).
+inline pycanha::ThermalMathematicalModel *created_model(pycanha::ThermalModel &tm) {
+  const auto model = tm.solvers().tmm_ptr();
+  if (model == nullptr || pycanha::bindings::parameters::held_from_python(model)) {
+    return nullptr;
+  }
+  return model.get();
+}
+
+} // namespace model_gc
+
+inline int tmm_tp_traverse(PyObject *self, visitproc visit, void *arg) {
+  Py_VISIT(Py_TYPE(self));
+  if (!nb::inst_ready(self) || !pycanha::bindings::parameters::owns_its_object(self)) {
     return 0;
   }
-  auto *model = nb::inst_ptr<pycanha::ThermalMathematicalModel>(self);
-  model->python_apply_formulas = []() {};
-  model->python_extern_callback_solver_loop = []() {};
-  model->python_extern_callback_transient_time_change = []() {};
-  model->python_extern_callback_transient_after_timestep = []() {};
+  return model_gc::visit_model_functions(*nb::inst_ptr<pycanha::ThermalMathematicalModel>(self),
+                                       [visit, arg](PyObject *function) {
+                                         Py_VISIT(function);
+                                         return 0;
+                                       });
+}
+
+inline int tmm_tp_clear(PyObject *self) {
+  if (nb::inst_ready(self) && pycanha::bindings::parameters::owns_its_object(self)) {
+    model_gc::release_model_functions(*nb::inst_ptr<pycanha::ThermalMathematicalModel>(self));
+  }
   return 0;
 }
 
 inline PyType_Slot tmm_gc_slots[] = {
     {Py_tp_traverse, reinterpret_cast<void *>(tmm_tp_traverse)},
     {Py_tp_clear, reinterpret_cast<void *>(tmm_tp_clear)},
+    {0, nullptr}};
+
+// GC hooks of ThermalModel: the Python callables of the model it created.
+inline int thermal_model_tp_traverse(PyObject *self, visitproc visit, void *arg) {
+  Py_VISIT(Py_TYPE(self));
+  if (!nb::inst_ready(self) || !pycanha::bindings::parameters::owns_its_object(self)) {
+    return 0;
+  }
+  auto *model = model_gc::created_model(*nb::inst_ptr<pycanha::ThermalModel>(self));
+  if (model == nullptr) {
+    return 0;
+  }
+  return model_gc::visit_model_functions(*model, [visit, arg](PyObject *function) {
+    Py_VISIT(function);
+    return 0;
+  });
+}
+
+inline int thermal_model_tp_clear(PyObject *self) {
+  if (nb::inst_ready(self) && pycanha::bindings::parameters::owns_its_object(self)) {
+    if (auto *model = model_gc::created_model(*nb::inst_ptr<pycanha::ThermalModel>(self))) {
+      model_gc::release_model_functions(*model);
+    }
+  }
+  return 0;
+}
+
+inline PyType_Slot thermal_model_gc_slots[] = {
+    {Py_tp_traverse, reinterpret_cast<void *>(thermal_model_tp_traverse)},
+    {Py_tp_clear, reinterpret_cast<void *>(thermal_model_tp_clear)},
     {0, nullptr}};
 
 inline void register_thermal_model(nb::module_ &m) {
@@ -165,7 +233,8 @@ inline void register_thermal_model(nb::module_ &m) {
       m, "ThermalModel",
       "Top-level owner for the thermal model workflow.\n\n"
       "Owns the thermal model, geometry model, parameters,\n"
-      "formulas, thermal data, solvers, and callbacks.")
+      "formulas, thermal data, solvers, and callbacks.",
+      nb::type_slots(thermal_model_gc_slots))
       .def(nb::init<const std::string &>(), "model_name"_a,
            "Create a ThermalModel with default-owned subsystems.")
       .def(nb::init<std::string, std::shared_ptr<ThermalMathematicalModel>,
@@ -237,19 +306,15 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
   using pycanha::Coupling;
   using pycanha::EntitiesHelper;
   using pycanha::ESATANReader;
-  using pycanha::ExtrapolationMethod;
   using pycanha::Formulas;
   using pycanha::Index;
-  using pycanha::InterpolationMethod;
   using pycanha::Node;
   using pycanha::Nodes;
   using pycanha::Parameters;
   using pycanha::RadiativeCouplings;
-  using pycanha::TemperatureVariable;
   using pycanha::ThermalData;
   using pycanha::ThermalMathematicalModel;
   using pycanha::ThermalNetwork;
-  using pycanha::TimeVariable;
   using pycanha::solvers::SolverRegistry;
 
   using PairFlowMethod =
@@ -439,60 +504,6 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
            "Resolve an entity string to an Entity, or None if invalid.")
       .def("entity", &ThermalMathematicalModel::entity, "text"_a,
            "Resolve an entity string to an Entity, raising if invalid.")
-      // ── Time variables ──────────────────────────────────────────────
-      .def(
-          "add_time_variable",
-          [](ThermalMathematicalModel &self, const std::string &name,
-             Eigen::VectorXd x_data, Eigen::VectorXd y_data,
-             InterpolationMethod interp, ExtrapolationMethod extrap) {
-            self.add_time_variable(name, std::move(x_data), std::move(y_data),
-                                   interp, extrap);
-          },
-          "name"_a, "x_data"_a, "y_data"_a,
-          "interpolation"_a = InterpolationMethod::Linear,
-          "extrapolation"_a = ExtrapolationMethod::Constant,
-          "Add a time-driven variable (parameter updated from a lookup table "
-          "of time).")
-      .def("remove_time_variable",
-           &ThermalMathematicalModel::remove_time_variable, "name"_a,
-           "Remove a time variable by name.")
-      .def("has_time_variable", &ThermalMathematicalModel::has_time_variable,
-           "name"_a,
-           "Check whether a time variable with the given name exists.")
-      .def(
-          "get_time_variable",
-          [](const ThermalMathematicalModel &self, const std::string &name)
-              -> const TimeVariable & { return self.get_time_variable(name); },
-          nb::rv_policy::reference_internal, "name"_a,
-          "Get a read-only reference to a time variable by name.")
-      // ── Temperature variables ───────────────────────────────────────
-      .def(
-          "add_temperature_variable",
-          [](ThermalMathematicalModel &self, const std::string &name,
-             Eigen::VectorXd x_data, Eigen::VectorXd y_data,
-             InterpolationMethod interp, ExtrapolationMethod extrap) {
-            self.add_temperature_variable(name, std::move(x_data),
-                                          std::move(y_data), interp, extrap);
-          },
-          "name"_a, "x_data"_a, "y_data"_a,
-          "interpolation"_a = InterpolationMethod::Linear,
-          "extrapolation"_a = ExtrapolationMethod::Constant,
-          "Add a temperature-driven variable (evaluated from a lookup table "
-          "of temperature).")
-      .def("remove_temperature_variable",
-           &ThermalMathematicalModel::remove_temperature_variable, "name"_a,
-           "Remove a temperature variable by name.")
-      .def("has_temperature_variable",
-           &ThermalMathematicalModel::has_temperature_variable, "name"_a,
-           "Check whether a temperature variable with the given name exists.")
-      .def(
-          "get_temperature_variable",
-          [](const ThermalMathematicalModel &self,
-             const std::string &name) -> const TemperatureVariable & {
-            return self.get_temperature_variable(name);
-          },
-          nb::rv_policy::reference_internal, "name"_a,
-          "Get a read-only reference to a temperature variable by name.")
       // ── Callbacks ───────────────────────────────────────────────────
       .def("callback_solver_loop",
            &ThermalMathematicalModel::callback_solver_loop,
@@ -514,22 +525,16 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
           "filepath"_a, "verbose"_a = false,
           "Read an ESATAN TMD file into this model.")
       .def_rw("callbacks_active", &ThermalMathematicalModel::callbacks_active,
-              "Master switch to enable/disable all callbacks.")
-      .def_rw("internal_callbacks_active",
-              &ThermalMathematicalModel::internal_callbacks_active,
-              "Enable/disable internal (C++) callbacks.")
+              "Turn the user callbacks (C and Python) on or off. The model "
+              "time and the formulas are updated in every callback "
+              "regardless; the formulas have their own switch, "
+              "Formulas.active.")
       .def_rw("c_callbacks_active",
               &ThermalMathematicalModel::c_callbacks_active,
               "Enable/disable C function-pointer callbacks.")
       .def_rw("python_callbacks_active",
               &ThermalMathematicalModel::python_callbacks_active,
               "Enable/disable Python callbacks.")
-      .def_rw("python_formulas_active",
-              &ThermalMathematicalModel::python_formulas_active,
-              "Enable/disable Python formula evaluation during callbacks.")
-      .def_rw("python_apply_formulas",
-              &ThermalMathematicalModel::python_apply_formulas,
-              "Python callable invoked to apply formulas during callbacks.")
       .def_rw("python_extern_callback_solver_loop",
               &ThermalMathematicalModel::python_extern_callback_solver_loop,
               "Python callable invoked each solver iteration.")

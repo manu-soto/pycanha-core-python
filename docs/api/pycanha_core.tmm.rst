@@ -109,15 +109,6 @@ Thermal data
    :special-members: __init__
    :exclude-members: __dict__, __weakref__, __module__
 
-.. autoclass:: TimeVariable
-   :members:
-   :exclude-members: __dict__, __weakref__, __module__
-
-.. autoclass:: TemperatureVariable
-   :members:
-   :special-members: __init__
-   :exclude-members: __dict__, __weakref__, __module__
-
 Network and model
 -----------------
 

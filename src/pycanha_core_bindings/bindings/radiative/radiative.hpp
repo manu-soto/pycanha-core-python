@@ -160,9 +160,9 @@ inline void register_radiative(nb::module_& m) {
              Eigen::Matrix<float, Eigen::Dynamic, 6> properties,
              Eigen::VectorXi face_material,
              Eigen::Matrix<bool, Eigen::Dynamic, 1> face_active) {
-            new (self) rad::MaterialTable{std::move(properties),
-                                          std::move(face_material),
-                                          std::move(face_active)};
+            new (self) rad::MaterialTable{.properties = std::move(properties),
+                                          .face_material = std::move(face_material),
+                                          .face_active = std::move(face_active)};
           },
           "properties"_a, "face_material"_a, "face_active"_a,
           "Build from the (M, 6) material properties, the (Nf,) per-face "

@@ -100,6 +100,13 @@ inline void register_report(nb::module_ &m) {
               "which stops on the residual without the factors, and long "
               "transients, where it adds up over the steps, can leave a few times "
               "more. Rounding errors, the same as a direct solve's, come on top.")
+      .def_ro("min_relaxation", &SolverReport::min_relaxation,
+              "The smallest relaxation factor an iteration used (see the setting "
+              "relaxation); 1 when every iteration took the whole change. A small "
+              "factor means the loops needed strong damping to converge.")
+      .def_ro("last_relaxation", &SolverReport::last_relaxation,
+              "The factor of the last iteration that did not take the whole "
+              "change; 1 when every iteration took it.")
       .def_ro("factorizations", &SolverReport::factorizations,
               "Numerical factorizations.")
       .def_ro("solves", &SolverReport::solves,

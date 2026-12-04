@@ -140,6 +140,14 @@ Enumerations
    :members:
    :undoc-members:
 
+.. autoclass:: RelaxationMode
+   :members:
+   :undoc-members:
+
+.. autoclass:: CapacityScheme
+   :members:
+   :undoc-members:
+
 .. autoclass:: Mutability
    :members:
    :undoc-members:

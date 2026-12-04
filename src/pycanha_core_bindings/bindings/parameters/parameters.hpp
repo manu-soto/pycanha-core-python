@@ -1,9 +1,14 @@
 #pragma once
 
 #include <cstdint>
+#include <exception>
 #include <memory>
 #include <optional>
+#include <set>
+#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <utility>
 
 #include <nanobind/eigen/dense.h>
@@ -13,14 +18,19 @@
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
+#include <nanobind/stl/unordered_map.h>
 #include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
 
+#include "bindings/parameters/python_formulas.hpp"
+#include "bindings/tmm/bulk.hpp"
 #include "bindings/utils/value_eq.hpp"
 #include "pycanha-core/parameters/entity.hpp"
 #include "pycanha-core/parameters/formula.hpp"
 #include "pycanha-core/parameters/formulas.hpp"
 #include "pycanha-core/parameters/parameters.hpp"
+#include "pycanha-core/parameters/table.hpp"
+#include "pycanha-core/thermaldata/lookup_table.hpp"
 #include "pycanha-core/tmm/thermalnetwork.hpp"
 
 namespace nb = nanobind;
@@ -28,17 +38,62 @@ using namespace nanobind::literals; // NOLINT(build/namespaces)
 
 namespace pycanha::bindings::parameters {
 
-template <typename FormulaType>
-nb::object derivative_values_to_object(FormulaType &self) {
+// The derivatives of a formula with respect to the parameters it reads, in
+// the order of parameter_dependencies, or None for a formula without them. A
+// formula a collection hands out is built for the call and holds none yet:
+// for one that reads only parameters they are calculated here, at the current
+// parameter values.
+inline nb::object derivative_values_to_object(pycanha::Formula &self) {
   auto *values = self.get_derivative_values();
+  if ((values == nullptr || values->empty()) &&
+      self.kind() == pycanha::FormulaKind::Parameters &&
+      !self.parameter_dependencies().empty()) {
+    self.calculate_derivatives();
+    values = self.get_derivative_values();
+  }
   if (values == nullptr) {
     return nb::none();
   }
   return nb::cast(*values);
 }
 
+// A formula the collection built, or none. The methods that return one keep
+// the collection alive (keep_alive<0, 1>), since such a formula reads the
+// collection's network and parameters.
+inline std::optional<std::shared_ptr<pycanha::Formula>>
+optional_formula(std::shared_ptr<pycanha::Formula> formula) {
+  if (formula == nullptr) {
+    return std::nullopt;
+  }
+  return formula;
+}
+
+// The Python function of a callable formula, or null for a function set in
+// C++.
+inline const PythonFormulaFunction *python_function(const pycanha::CallableFormula &formula) {
+  return formula.function().target<PythonFormulaFunction>();
+}
+
+// A list of `items` that each keep `owner` alive.
+template <typename Items>
+nb::typed<nb::list, typename Items::value_type> kept_list(const Items &items, nb::handle owner) {
+  nb::list list;
+  for (const auto &item : items) {
+    nb::object object = nb::cast(item);
+    if (owner.is_valid()) {
+      nb::keep_alive_obj(object, owner);
+    }
+    list.append(object);
+  }
+  return nb::typed<nb::list, typename Items::value_type>(std::move(list));
+}
+
 inline void register_parameters(nb::module_ &m) {
+  using pycanha::LookupTable1D;
   using pycanha::Parameters;
+  using pycanha::Table;
+  using pycanha::bindings::tmm::DoubleArray;
+  using pycanha::bindings::tmm::span_of;
 
   auto to_thermal_value = [](const nb::object &value) {
     if (nb::isinstance<bool>(value)) {
@@ -73,12 +128,40 @@ inline void register_parameters(nb::module_ &m) {
         [](const auto &item) -> nb::object { return nb::cast(item); }, value);
   };
 
+  nb::class_<Table>(
+      m, "Table",
+      "A named 1D table of a Parameters store.\n\n"
+      "Formulas call it as name(argument). A table evaluated at a parameter "
+      "(usually \"time\") is looked up at every callback and its value is "
+      "published as a parameter with the table's name. Parameters.table() "
+      "returns a copy: later changes to the stored table are not seen.")
+      .def_prop_ro("name", &Table::name, "The table's name.")
+      // A copy: the table keeps the slope of every segment, so its data is
+      // written only through Parameters (set_table_values, set_table_x).
+      .def_prop_ro(
+          "lookup_table",
+          [](const Table &self) -> LookupTable1D { return self.lookup_table(); },
+          "A copy of the table's data and of its interpolation and "
+          "extrapolation methods. Change the stored table with "
+          "Parameters.set_table_values / set_table_x, or add it again.")
+      .def_prop_ro("evaluated_at", &Table::evaluated_at,
+                   "The parameter the table is evaluated at, or \"\" for a "
+                   "table that is only called from formulas.")
+      .def("evaluate", &Table::evaluate, "argument"_a,
+           "The value at argument, without recording a query outside the "
+           "range.")
+      .def("slope", &Table::slope, "argument"_a,
+           "The slope at argument: the segment slope for linear "
+           "interpolation, zero for the stepped methods and for constant "
+           "extrapolation.");
+
   nb::class_<Parameters>(
       m, "Parameters",
       "Named parameter store for parametric studies.\n\n"
       "Stores values of type bool, int, float, str, or numpy\n"
-      "array, keyed by string name. Used with Formulas to\n"
-      "propagate parameter changes to the thermal network.")
+      "array, keyed by string name, and the named tables that\n"
+      "formulas call. Used with Formulas to propagate parameter\n"
+      "changes to the thermal network.")
       .def(nb::init<>(), "Create an empty Parameters store.")
       .def(
           "add_parameter",
@@ -108,8 +191,6 @@ inline void register_parameters(nb::module_ &m) {
       .def("contains", &Parameters::contains, "name"_a,
            "Check whether a parameter with the given name exists.")
       .def("size", &Parameters::size, "Return the number of stored parameters.")
-      .def("get_memory_address", &Parameters::get_memory_address, "name"_a,
-           "Memory address (as int) of a parameter value for formula binding.")
       .def("get_idx", &Parameters::get_idx, "name"_a,
            "Get the internal index of a parameter by name, or None.")
       .def("get_size_of_parameter", &Parameters::get_size_of_parameter,
@@ -125,7 +206,60 @@ inline void register_parameters(nb::module_ &m) {
             }
             return result;
           },
-          "Dictionary of all parameter name-value pairs.");
+          "Dictionary of all parameter name-value pairs.")
+      // ── Tables ──────────────────────────────────────────────────────
+      .def("add_table", &Parameters::add_table, "name"_a, "lookup_table"_a,
+           "evaluated_at"_a = std::string{},
+           "Add a table that formulas call as name(argument).\n\n"
+           "Tables share the parameters' name space, ignoring case. With "
+           "evaluated_at (a parameter that stores a float, usually \"time\"), "
+           "the table is also looked up at that parameter at every callback "
+           "and the value is published as a parameter with the table's name. "
+           "Raises ValueError for a refused name or argument and RuntimeError "
+           "while the structure is locked (during a solve).")
+      .def("remove_table", &Parameters::remove_table, "name"_a,
+           "Remove a table; False when there is none. Formulas that call it "
+           "are reported by the next validation.")
+      .def("has_table", &Parameters::has_table, "name"_a,
+           "Whether a table with this name exists.")
+      .def(
+          "table",
+          [](const Parameters &self, const std::string &name) -> Table {
+            return self.table(name);
+          },
+          "name"_a,
+          "A copy of the table. Raises IndexError when there is no such "
+          "table.")
+      .def(
+          "find_table",
+          [](const Parameters &self, const std::string &name) -> std::optional<Table> {
+            if (const Table *table = self.find_table(name)) {
+              return *table;
+            }
+            return std::nullopt;
+          },
+          "name"_a, "A copy of the table, or None when there is no such table.")
+      .def("table_names", &Parameters::table_names, "The names of every table.")
+      .def(
+          "set_table_values",
+          [](Parameters &self, const std::string &name, const DoubleArray &values) {
+            self.set_table_values(name, span_of(values));
+          },
+          "name"_a, "values"_a,
+          "Overwrite the y values of a table in place. The size must not "
+          "change. Not a structural change: safe in a callback during a "
+          "solve, and the next lookup reads the new values.")
+      .def(
+          "set_table_x",
+          [](Parameters &self, const std::string &name, const DoubleArray &x) {
+            self.set_table_x(name, span_of(x));
+          },
+          "name"_a, "x"_a,
+          "Overwrite the x values of a table in place. The size must not "
+          "change and x must stay strictly increasing.")
+      .def("update_evaluated_tables", &Parameters::update_evaluated_tables,
+           "Look up every table evaluated at a parameter and publish its "
+           "value.");
 }
 
 inline void register_entities(nb::module_ &m) {
@@ -156,6 +290,10 @@ inline void register_entities(nb::module_ &m) {
       "Entity.from_string to create instances.");
   utils::def_value_eq<Entity>(entity);
   entity
+      .def(
+          "__hash__",
+          [](const Entity &self) { return Entity::Hash{}(self); },
+          "Hash consistent with ==: the network, the type and the nodes.")
       // ── Static factory methods ──────────────────────────────────────
       .def_static("make", &Entity::make, "network"_a, "type"_a,
                   "node_1"_a = Entity::invalid_node,
@@ -255,15 +393,20 @@ inline void register_entities(nb::module_ &m) {
 }
 
 inline void register_formulas(nb::module_ &m) {
+  using pycanha::CallableFormula;
   using pycanha::DerivativeParameterRegistry;
   using pycanha::Entity;
   using pycanha::ExpressionFormula;
   using pycanha::Formula;
+  using pycanha::FormulaDependencies;
+  using pycanha::FormulaKind;
   using pycanha::Formulas;
-  using pycanha::ParameterFormula;
   using pycanha::Parameters;
   using pycanha::ThermalNetwork;
-  using pycanha::ValueFormula;
+  using PythonFunction = nb::typed<nb::callable, double()>;
+  using Targets = nb::typed<nb::list, Entity>;
+  using TargetsByName = nb::typed<nb::dict, std::string, Targets>;
+  using TargetsByEntity = nb::typed<nb::dict, Entity, Targets>;
 
   nb::class_<DerivativeParameterRegistry>(
       m, "DerivativeParameterRegistry",
@@ -286,113 +429,186 @@ inline void register_formulas(nb::module_ &m) {
                    &DerivativeParameterRegistry::parameter_names,
                    "Ordered derivative-parameter names.");
 
+  nb::enum_<FormulaKind>(m, "FormulaKind",
+                         "What a formula reads; it decides how the formula is "
+                         "evaluated and whether it has derivatives.")
+      .value("CONSTANT", FormulaKind::Constant, "Reads nothing: only numbers.")
+      .value("PARAMETERS", FormulaKind::Parameters,
+             "Reads parameters only (the time, the values of tables evaluated "
+             "at a parameter and table calls included): the only kind with "
+             "derivatives.")
+      .value("ENTITIES", FormulaKind::Entities,
+             "Reads at least one entity (temperature, capacity, load or "
+             "coupling).")
+      .value("CALLABLE", FormulaKind::Callable,
+             "Runs a function, which may read anything: it counts as reading "
+             "every entity.");
+
   nb::class_<Formula>(m, "Formula",
-                      "Abstract base class for formulas that bind parameter\n"
-                      "values to thermal entities.")
-      .def("compile_formula", &Formula::compile_formula,
-           "Compile the formula (resolve pointers for fast evaluation).")
-      .def("apply_formula", &Formula::apply_formula,
-           "Evaluate and write the formula result to the entity.")
-      .def("apply_compiled_formula", &Formula::apply_compiled_formula,
-           "Evaluate and write using pre-compiled pointers (faster).")
-      .def(
-          "calculate_derivatives", &Formula::calculate_derivatives,
-          "Calculate derivative values with respect to parameter dependencies.")
-      .def("get_value", &Formula::get_value,
-           "Get the current computed value of the formula.")
-      .def("get_derivative_values", &derivative_values_to_object<Formula>,
-           "Get derivative values for sensitivity analysis, or None.")
+                      "A formula that sets one target entity.\n\n"
+                      "Abstract base of ExpressionFormula and "
+                      "CallableFormula. A Formulas collection builds the "
+                      "Formula objects it returns on each call: two calls "
+                      "give two objects with the same content.")
       .def_prop_ro(
-          "entity", [](Formula &self) -> Entity & { return self.entity(); },
-          nb::rv_policy::reference_internal, "Reference to the target Entity.")
+          "entity", [](const Formula &self) -> Entity { return self.entity(); },
+          nb::keep_alive<0, 1>(), "The target entity (a copy).")
+      .def_prop_ro("kind", &Formula::kind, "What the formula reads (FormulaKind).")
       .def_prop_ro(
           "parameter_dependencies",
           [](const Formula &self) { return self.parameter_dependencies(); },
-          "List of parameter names this formula depends on.")
+          "Names of the parameters the formula reads, in input order.")
+      .def_prop_ro(
+          "entity_dependencies",
+          [](const Formula &self) { return kept_list(self.entity_dependencies(), nb::find(self)); },
+          "Entities (temperatures, capacities, loads, couplings) the formula "
+          "reads.")
+      .def_prop_ro(
+          "table_dependencies",
+          [](const Formula &self) { return self.table_dependencies(); },
+          "Names of the tables the formula calls.")
+      .def("calculate_derivatives", &Formula::calculate_derivatives,
+           "Calculate the derivatives with respect to the parameters read, at "
+           "the current parameter values. Raises for a formula that reads "
+           "entities.")
+      .def("get_value", &Formula::get_value,
+           "The value the formula gives for the current model values (a "
+           "callable formula: the last value it wrote, NaN before the first "
+           "apply).")
+      .def("get_derivative_values", &derivative_values_to_object,
+           "The derivatives with respect to parameter_dependencies, in that "
+           "order. A formula that reads only parameters calculates them on "
+           "the first request, at the current parameter values, unless "
+           "calculate_derivatives() was called; a formula that reads entities "
+           "gives an empty list and a callable formula None.")
       .def(
           "clone",
-          [](const Formula &self) {
-            auto cloned = self.clone();
-            return std::shared_ptr<Formula>(std::move(cloned));
+          [](const Formula &self) -> std::shared_ptr<Formula> {
+            if (const auto *callable = dynamic_cast<const CallableFormula *>(&self)) {
+              if (const auto *function = python_function(*callable)) {
+                return std::make_shared<CallableFormula>(
+                    callable->entity(),
+                    PythonFormulaFunction(function->function(), nullptr, function->target()));
+              }
+            }
+            return std::shared_ptr<Formula>(self.clone());
           },
-          "Create an independent copy of this formula.");
-
-  nb::class_<ParameterFormula, Formula>(
-      m, "ParameterFormula",
-      "Formula that copies a named parameter value to an entity.\n\n"
-      "When applied, sets entity value = parameter value.")
-      .def(nb::init<Entity, Parameters &, std::string>(), "entity"_a,
-           "parameters"_a, "parameter"_a, nb::keep_alive<1, 3>(),
-           "Create a formula linking entity to a named parameter.")
-      .def("compile_formula", &ParameterFormula::compile_formula,
-           "Compile the formula (resolve pointers for fast evaluation).")
-      .def("apply_formula", &ParameterFormula::apply_formula,
-           "Evaluate and write the parameter value to the entity.")
-      .def("apply_compiled_formula", &ParameterFormula::apply_compiled_formula,
-           "Evaluate and write using pre-compiled pointers (faster).")
-      .def("get_value", &ParameterFormula::get_value,
-           "Get the current parameter value.")
-      .def("get_derivative_values",
-           &derivative_values_to_object<ParameterFormula>,
-           "Get derivative values for sensitivity analysis, or None.")
-      .def_prop_ro("expression", &ParameterFormula::expression,
-                   "Original parameter expression string.");
-
-  nb::class_<ValueFormula, Formula>(
-      m, "ValueFormula",
-      "Formula that assigns a fixed constant value to an entity.")
-      .def(nb::init<Entity>(), "entity"_a,
-           "Create a value formula for the given entity.")
-      .def("compile_formula", &ValueFormula::compile_formula,
-           "Compile the formula (resolve pointers for fast evaluation).")
-      .def("apply_formula", &ValueFormula::apply_formula,
-           "Write the constant value to the entity.")
-      .def("apply_compiled_formula", &ValueFormula::apply_compiled_formula,
-           "Write using pre-compiled pointers (faster).")
-      .def("get_value", &ValueFormula::get_value,
-           "Get the stored constant value.")
-      .def("get_derivative_values", &derivative_values_to_object<ValueFormula>,
-           "Get derivative values for sensitivity analysis, or None.")
-      .def("set_value", &ValueFormula::set_value, "value"_a,
-           "Set the constant value to assign.");
+          nb::keep_alive<0, 1>(), "Create an independent copy of this formula.");
 
   nb::class_<ExpressionFormula, Formula>(
       m, "ExpressionFormula",
-      "Formula that evaluates a scalar expression of named parameters\n"
-      "and/or entity values.")
-      .def(nb::init<Entity, Parameters &, std::string>(), "entity"_a,
-           "parameters"_a, "expression"_a, nb::keep_alive<1, 3>(),
-           "Create an expression formula for the given entity.")
+      "Formula that evaluates an expression of numbers, parameters, table "
+      "calls and, when given a network, entities.")
       .def(
           "__init__",
-          [](ExpressionFormula *self, Entity entity, Parameters &parameters,
-             std::string expression, ThermalNetwork &network) {
-            new (self) ExpressionFormula(std::move(entity), parameters,
-                                         std::move(expression), &network);
+          [](ExpressionFormula *self, const Entity &entity, double value) {
+            new (self) ExpressionFormula(entity, value);
+          },
+          "entity"_a, "value"_a, "Create a formula of a constant value.")
+      .def(
+          "__init__",
+          [](ExpressionFormula *self, const Entity &entity, Parameters &parameters,
+             const std::string &expression) {
+            new (self) ExpressionFormula(entity, parameters, expression);
+          },
+          "entity"_a, "parameters"_a, "expression"_a, nb::keep_alive<1, 3>(),
+          "Create an expression formula of parameters and tables. Raises "
+          "ValueError for an expression that does not parse, reads an unknown "
+          "name or calls an unknown function.")
+      .def(
+          "__init__",
+          [](ExpressionFormula *self, const Entity &entity, Parameters &parameters,
+             const std::string &expression, ThermalNetwork &network) {
+            new (self) ExpressionFormula(entity, parameters, expression, &network);
           },
           "entity"_a, "parameters"_a, "expression"_a, "network"_a,
           nb::keep_alive<1, 3>(), nb::keep_alive<1, 5>(),
-          "Create an expression formula with entity references via network.")
-      .def("compile_formula", &ExpressionFormula::compile_formula,
-           "Compile the expression for fast repeated evaluation.")
-      .def("apply_formula", &ExpressionFormula::apply_formula,
-           "Evaluate the expression and write the result to the entity.")
-      .def("apply_compiled_formula", &ExpressionFormula::apply_compiled_formula,
-           "Evaluate the compiled expression and write the result to the "
-           "entity.")
-      .def("get_value", &ExpressionFormula::get_value,
-           "Get the current expression value.")
-      .def("get_derivative_values",
-           &derivative_values_to_object<ExpressionFormula>,
-           "Get derivative values for sensitivity analysis, or None.")
+          "Create an expression formula that may also read entities of "
+          "network.")
       .def_prop_ro("expression", &ExpressionFormula::expression,
-                   "Original expression string.");
+                   "The expression, printed from the formula's shape and "
+                   "numbers.");
+
+  nb::class_<CallableFormula, Formula>(
+      m, "CallableFormula",
+      "Formula that calls a function and writes the value it returns to the "
+      "target.\n\n"
+      "What the function reads cannot be known, so it counts as reading "
+      "every entity: every formula added after it may depend on it. It lists "
+      "no dependencies and has no derivatives.")
+      .def(
+          "__init__",
+          [](CallableFormula *self, const Entity &entity, const PythonFunction &function) {
+            new (self) CallableFormula(
+                entity, PythonFormulaFunction(function, nullptr, entity.string_representation()));
+          },
+          "entity"_a, "function"_a,
+          "Create a formula that calls function() (no arguments, returns a "
+          "float).")
+      .def_prop_ro(
+          "function",
+          [](const CallableFormula &self) -> nb::object {
+            if (const auto *function = python_function(self);
+                function != nullptr && function->function() != nullptr) {
+              return nb::borrow(function->function());
+            }
+            return nb::none();
+          },
+          "The Python function, or None for a function set in C++.");
+
+  nb::class_<FormulaDependencies>(
+      m, "FormulaDependencies",
+      "The targets of the formulas grouped by what they read, as built by "
+      "Formulas.dependencies(). Each list keeps insertion order.")
+      .def_prop_ro(
+          "parameters",
+          [](const FormulaDependencies &self) {
+            const nb::object owner = nb::find(self);
+            nb::dict result;
+            for (const auto &[name, targets] : self.parameters) {
+              result[nb::cast(name)] = kept_list(targets, owner);
+            }
+            return TargetsByName(std::move(result));
+          },
+          "Parameter name -> targets of the formulas that read it.")
+      .def_prop_ro(
+          "entities",
+          [](const FormulaDependencies &self) {
+            const nb::object owner = nb::find(self);
+            nb::dict result;
+            for (const auto &[entity, targets] : self.entities) {
+              nb::object key = nb::cast(entity);
+              if (owner.is_valid()) {
+                nb::keep_alive_obj(key, owner);
+              }
+              result[key] = kept_list(targets, owner);
+            }
+            return TargetsByEntity(std::move(result));
+          },
+          "Entity -> targets of the formulas that read it.")
+      .def_prop_ro(
+          "tables",
+          [](const FormulaDependencies &self) {
+            const nb::object owner = nb::find(self);
+            nb::dict result;
+            for (const auto &[name, targets] : self.tables) {
+              result[nb::cast(name)] = kept_list(targets, owner);
+            }
+            return TargetsByName(std::move(result));
+          },
+          "Table name, as written in the formulas -> targets of the "
+          "formulas that call it.");
 
   nb::class_<Formulas>(
       m, "Formulas",
-      "Collection of formulas linking parameters to thermal\n"
-      "entities. Call apply_formulas() to propagate parameter\n"
-      "changes to the network.")
+      "The formulas of a model, in insertion order, at most one per target.\n\n"
+      "Formulas run in insertion order, so a formula may read what an earlier "
+      "one set. During a solve the model applies them at every callback, "
+      "after updating the time and the tables evaluated at a parameter and "
+      "before the user callbacks. They are compiled into one program, again "
+      "only when a formula, a parameter or table, a node or a coupling was "
+      "added or removed.",
+      nb::type_slots(formulas_gc_slots))
       .def(nb::init<>(), "Create an empty Formulas collection.")
       .def(nb::init<std::shared_ptr<ThermalNetwork>,
                     std::shared_ptr<Parameters>>(),
@@ -401,104 +617,165 @@ inline void register_formulas(nb::module_ &m) {
            "parameters.")
       .def("associate", &Formulas::associate, "network"_a, "parameters"_a,
            "Associate this collection with a network and parameters store.")
-      .def("create_parameter_formula", &Formulas::create_parameter_formula,
-           "entity"_a, "parameter"_a,
-           "Create and add a ParameterFormula for the entity and parameter "
-           "name.")
-      .def("create_formula", &Formulas::create_formula, "entity"_a,
-           "formula_string"_a,
-           "Create a formula by auto-detecting its type from the string.\n\n"
-           "Returns a shared pointer to the created Formula.")
-      .def("add_value_formula",
-           static_cast<ValueFormula &(Formulas::*)(Entity, double)>(
-               &Formulas::add_value_formula),
-           nb::rv_policy::reference_internal, "entity"_a, "value"_a,
-           "Add a ValueFormula bound to an Entity target.")
-      .def("add_value_formula",
-           static_cast<ValueFormula &(Formulas::*)(std::string_view, double)>(
-               &Formulas::add_value_formula),
-           nb::rv_policy::reference_internal, "entity"_a, "value"_a,
-           "Add a ValueFormula bound to an entity string target.")
-      .def("add_parameter_formula",
-           static_cast<ParameterFormula &(Formulas::*)(Entity,
-                                                       const std::string &)>(
-               &Formulas::add_parameter_formula),
-           nb::rv_policy::reference_internal, "entity"_a, "expression"_a,
-           "Add a ParameterFormula bound to an Entity target.")
-      .def("add_parameter_formula",
-           static_cast<ParameterFormula &(Formulas::*)(std::string_view,
-                                                       const std::string &)>(
-               &Formulas::add_parameter_formula),
-           nb::rv_policy::reference_internal, "entity"_a, "expression"_a,
-           "Add a ParameterFormula bound to an entity string target.")
-      .def("add_expression_formula",
-           static_cast<ExpressionFormula &(Formulas::*)(Entity,
-                                                        const std::string &)>(
-               &Formulas::add_expression_formula),
-           nb::rv_policy::reference_internal, "entity"_a, "expression"_a,
-           "Add an ExpressionFormula bound to an Entity target.")
-      .def("add_expression_formula",
-           static_cast<ExpressionFormula &(Formulas::*)(std::string_view,
-                                                        const std::string &)>(
-               &Formulas::add_expression_formula),
-           nb::rv_policy::reference_internal, "entity"_a, "expression"_a,
-           "Add an ExpressionFormula bound to an entity string target.")
-      .def("add_formula",
-           static_cast<Formula &(Formulas::*)(const Entity &, double)>(
-               &Formulas::add_formula),
-           nb::rv_policy::reference_internal, "entity"_a, "value"_a,
-           "Add a formula for an Entity target from a numeric value.")
-      .def("add_formula",
-           static_cast<Formula &(Formulas::*)(std::string_view, double)>(
-               &Formulas::add_formula),
-           nb::rv_policy::reference_internal, "entity"_a, "value"_a,
-           "Add a formula for an entity string target from a numeric value.")
-      .def("add_formula",
-           static_cast<Formula &(Formulas::*)(const Entity &, const std::string &)>(
-               &Formulas::add_formula),
-           nb::rv_policy::reference_internal, "entity"_a, "formula_string"_a,
-           "Add a formula for an Entity target from a string expression.")
+      .def_rw("active", &Formulas::active,
+              "Whether apply_formulas() runs the formulas. When False only the "
+              "tables evaluated at a parameter are updated. May change at any "
+              "time, also in a callback during a solve.")
+      .def_rw("debug_formulas", &Formulas::debug_formulas,
+              "Apply the formulas one at a time and log each target and value "
+              "at INFO. Slower; meant for tracing.")
+      .def(
+          "create_formula",
+          [](Formulas &self, const Entity &entity, const std::string &formula_string) {
+            return self.create_formula(entity, formula_string);
+          },
+          "entity"_a, "formula_string"_a, nb::keep_alive<0, 1>(),
+          "Parse the expression and build its formula, without adding it.")
       .def(
           "add_formula",
-          static_cast<Formula &(Formulas::*)(std::string_view,
-                                             const std::string &)>(
-              &Formulas::add_formula),
-          nb::rv_policy::reference_internal, "entity"_a, "formula_string"_a,
-          "Add a formula for an entity string target from a string expression.")
-      .def("add_formula",
-           static_cast<void (Formulas::*)(const Formula &)>(
-               &Formulas::add_formula),
-           "formula"_a, "Add a formula (by copy) to the collection.")
+          [](Formulas &self, const Entity &entity, double value) {
+            self.add_formula(entity, value);
+          },
+          "entity"_a, "value"_a,
+          "Add a formula of a constant value. Raises ValueError when the "
+          "target already has a formula.")
+      .def(
+          "add_formula",
+          [](Formulas &self, std::string_view entity, double value) {
+            self.add_formula(entity, value);
+          },
+          "entity"_a, "value"_a,
+          "Add a formula of a constant value to a target written as text "
+          "('QI1', 'GL(1,2)').")
+      .def(
+          "add_formula",
+          [](Formulas &self, const Entity &entity, const std::string &formula_string) {
+            self.add_formula(entity, formula_string);
+          },
+          "entity"_a, "formula_string"_a,
+          "Add a formula from an expression. Raises ValueError when the "
+          "target already has a formula, or for an expression that is "
+          "refused.")
+      .def(
+          "add_formula",
+          [](Formulas &self, std::string_view entity, const std::string &formula_string) {
+            self.add_formula(entity, formula_string);
+          },
+          "entity"_a, "formula_string"_a,
+          "Add a formula from an expression to a target written as text.")
+      .def(
+          "add_formula",
+          [](Formulas &self, const Formula &formula) {
+            const auto *callable = dynamic_cast<const CallableFormula *>(&formula);
+            const auto *function = callable != nullptr ? python_function(*callable) : nullptr;
+            if (function == nullptr) {
+              self.add_formula(formula);
+              return;
+            }
+            // The copy the collection stores is listed for it (the GC hooks).
+            self.add_callable_formula(
+                formula.entity(),
+                PythonFormulaFunction(function->function(), &self, function->target()));
+          },
+          "formula"_a,
+          "Add a copy of a formula, as a user formula. Raises ValueError when "
+          "the target already has a formula.")
+      .def(
+          "add_callable_formula",
+          [](Formulas &self, const Entity &entity, const PythonFunction &function) {
+            self.add_callable_formula(
+                entity, PythonFormulaFunction(function, &self, entity.string_representation()));
+          },
+          "entity"_a, "function"_a,
+          "Add a formula that calls function() (no arguments, returns a float) "
+          "at its position in the insertion order and writes the value to the "
+          "target. It counts as reading every entity, so every formula added "
+          "after it may depend on it: add it after the formulas that do not "
+          "need its result.")
+      .def(
+          "add_callable_formula",
+          [](Formulas &self, std::string_view entity, const PythonFunction &function) {
+            self.add_callable_formula(
+                entity, PythonFormulaFunction(function, &self, std::string(entity)));
+          },
+          "entity"_a, "function"_a,
+          "Add a callable formula to a target written as text.")
       .def("remove_formula",
            static_cast<bool (Formulas::*)(const Entity &) noexcept>(
                &Formulas::remove_formula),
-           "entity"_a, "Remove a formula by Entity target.")
+           "entity"_a, "Remove the formula of a target; False when it has none.")
       .def("remove_formula",
            static_cast<bool (Formulas::*)(std::string_view) noexcept>(
                &Formulas::remove_formula),
-           "entity"_a, "Remove a formula by entity string target.")
+           "entity"_a, "Remove the formula of a target written as text.")
+      .def("move_formula",
+           static_cast<bool (Formulas::*)(const Entity &, const Entity &)>(
+               &Formulas::move_formula),
+           "target"_a, "before"_a,
+           "Move the formula of target to just before the formula of before in "
+           "the insertion order. False, and nothing moves, when either has no "
+           "formula. Goes through the whole list once.")
+      .def("move_formula",
+           static_cast<bool (Formulas::*)(std::string_view, std::string_view)>(
+               &Formulas::move_formula),
+           "target"_a, "before"_a, "The same, for targets written as text.")
+      .def("move_formula_to_end",
+           static_cast<bool (Formulas::*)(const Entity &)>(&Formulas::move_formula_to_end),
+           "target"_a, "Move the formula of target to the end of the order.")
+      .def("move_formula_to_end",
+           static_cast<bool (Formulas::*)(std::string_view)>(&Formulas::move_formula_to_end),
+           "target"_a, "The same, for a target written as text.")
+      .def("contains",
+           static_cast<bool (Formulas::*)(const Entity &) const noexcept>(
+               &Formulas::contains),
+           "entity"_a, "Whether the target has a formula.")
+      .def("contains",
+           static_cast<bool (Formulas::*)(std::string_view) const>(&Formulas::contains),
+           "entity"_a, "Whether the target written as text has a formula.")
+      .def(
+          "find",
+          [](const Formulas &self, const Entity &entity) {
+            return optional_formula(self.find(entity));
+          },
+          "entity"_a, nb::keep_alive<0, 1>(),
+          "The formula of a target, built for this call, or None.")
+      .def(
+          "find",
+          [](const Formulas &self, std::string_view entity) {
+            return optional_formula(self.find(entity));
+          },
+          "entity"_a, nb::keep_alive<0, 1>(),
+          "The formula of a target written as text, or None.")
+      .def("__len__", &Formulas::size, "The number of formulas.")
+      .def("size", &Formulas::size, "The number of formulas.")
       .def("validate_for_execution", &Formulas::validate_for_execution,
-           "Validate all formulas can be evaluated.")
+           "Check that every formula's target, inputs and called tables "
+           "exist. Raises RuntimeError naming the broken formulas.")
       .def("compile_formulas", &Formulas::compile_formulas,
-           "Compile all formulas for fast application.")
+           "Build the program that evaluates every formula, validating first "
+           "when needed. Does nothing while the compiled state is current.")
       .def("apply_formulas", &Formulas::apply_formulas,
-           "Apply all formulas, propagating parameter values to the network.")
-      .def("apply_compiled_formulas", &Formulas::apply_compiled_formulas,
-           "Apply using pre-compiled pointers (faster, requires "
-           "compile_formulas()).")
+           "Publish the tables evaluated at a parameter, then, while active, "
+           "compile if anything changed and run the formulas.")
       .def("calculate_derivatives", &Formulas::calculate_derivatives,
-           "Calculate derivatives for all stored formulas.")
+           "Build the derivatives of every formula that reads only "
+           "parameters, so that one without derivatives is reported now. The "
+           "formulas formulas() and find() return give their derivatives at "
+           "the current parameter values (get_derivative_values).")
       .def("lock_parameters_for_execution",
            &Formulas::lock_parameters_for_execution,
            "Lock parameters to prevent structural changes during solve.")
       .def("unlock_parameters", &Formulas::unlock_parameters,
            "Unlock parameters after solve completes.")
       .def("is_validation_current", &Formulas::is_validation_current,
-           "Check whether the current validation state is up to date.")
+           "Whether nothing the formulas point into changed since the last "
+           "validation.")
       .def("is_compiled_current", &Formulas::is_compiled_current,
-           "Check whether the compiled state is up to date.")
-      .def_rw("debug_formulas", &Formulas::debug_formulas,
-              "Enable debug logging of formula application.")
+           "Whether nothing the formulas point into changed since the last "
+           "compile.")
+      .def("dependencies", &Formulas::dependencies, nb::keep_alive<0, 1>(),
+           "The targets of the formulas grouped by the parameters, entities "
+           "and tables they read, built by one pass over the formulas.")
       .def_prop_ro(
           "parameters_with_derivatives",
           [](Formulas &self) -> DerivativeParameterRegistry & {
@@ -509,27 +786,18 @@ inline void register_formulas(nb::module_ &m) {
       .def_prop_ro(
           "formulas",
           [](const Formulas &self) {
+            const nb::object owner = nb::find(self);
             nb::list collection;
             for (const auto &formula : self.formulas()) {
-              collection.append(formula);
-            }
-            return collection;
-          },
-          "List of all stored Formula objects.")
-      .def_prop_ro(
-          "parameter_dependencies",
-          [](const Formulas &self) {
-            nb::dict dependencies;
-            for (const auto &[name, formulas] : self.parameter_dependencies()) {
-              nb::list formula_list;
-              for (const auto &formula : formulas) {
-                formula_list.append(formula);
+              nb::object object = nb::cast(formula);
+              if (owner.is_valid()) {
+                nb::keep_alive_obj(object, owner);
               }
-              dependencies[nb::cast(name)] = std::move(formula_list);
+              collection.append(object);
             }
-            return dependencies;
+            return nb::typed<nb::list, Formula>(std::move(collection));
           },
-          "Dict mapping parameter names to lists of dependent formulas.");
+          "Every formula in insertion order, each built for this call.");
 }
 
 } // namespace pycanha::bindings::parameters
