@@ -16,6 +16,7 @@
 
 #include "bindings/parameters/parameters.hpp"
 #include "bindings/tmm/bulk.hpp"
+#include "bindings/tmm/couplings.hpp"
 #include "bindings/utils/logger.hpp"
 #include "pycanha-core/conduction/options.hpp"
 #include "pycanha-core/globals.hpp"
@@ -31,6 +32,7 @@
 #include "pycanha-core/tmm/bulk.hpp"
 #include "pycanha-core/tmm/conductivecouplings.hpp"
 #include "pycanha-core/tmm/coupling.hpp"
+#include "pycanha-core/tmm/onewaycouplings.hpp"
 #include "pycanha-core/tmm/radiativecouplings.hpp"
 #include "pycanha-core/tmm/node.hpp"
 #include "pycanha-core/tmm/thermalmathematicalmodel.hpp"
@@ -105,7 +107,11 @@ inline void register_entities_helper(nb::module_ &m) {
            "Create a conductive-coupling entity.")
       .def("radiative_coupling", &EntitiesHelper::radiative_coupling,
            "node_num_1"_a, "node_num_2"_a,
-           "Create a radiative-coupling entity.");
+           "Create a radiative-coupling entity.")
+      .def("one_way_coupling", &EntitiesHelper::one_way_coupling,
+           "upstream"_a, "downstream"_a,
+           "Create a one-way-coupling entity GF(upstream, downstream); the "
+           "order of the nodes is kept.");
 }
 
 // ThermalMathematicalModel stores Python callables inside C++ std::function
@@ -310,6 +316,7 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
   using pycanha::Index;
   using pycanha::Node;
   using pycanha::Nodes;
+  using pycanha::OneWayCouplings;
   using pycanha::Parameters;
   using pycanha::RadiativeCouplings;
   using pycanha::ThermalData;
@@ -410,6 +417,13 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
           nb::rv_policy::reference_internal,
           "Reference to the RadiativeCouplings.")
       .def_prop_ro(
+          "one_way_couplings",
+          [](ThermalMathematicalModel &self) -> OneWayCouplings & {
+            return self.one_way_couplings();
+          },
+          nb::rv_policy::reference_internal,
+          "Reference to the OneWayCouplings.")
+      .def_prop_ro(
           "parameters",
           [](ThermalMathematicalModel &self) -> Parameters & {
             return self.parameters();
@@ -438,9 +452,9 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
           nb::rv_policy::reference_internal,
           "Reference to the associated SolverRegistry.")
       .def("structure_versions", &ThermalMathematicalModel::structure_versions,
-           "Structure versions of the nodes and of the conductive and radiative "
-           "couplings (see StructureVersions). Solvers compare them with the "
-           "snapshot taken by initialize().")
+           "Structure versions of the nodes and of the conductive, radiative "
+           "and one-way couplings (see StructureVersions). Solvers compare "
+           "them with the snapshot taken by initialize().")
       .def_prop_ro(
           "entities",
           [](ThermalMathematicalModel &self) -> EntitiesHelper & {
@@ -490,6 +504,10 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
             self.add_radiative_coupling(coupling);
           },
           "coupling"_a, "Add a radiative coupling from a Coupling object.")
+      .def("add_one_way_coupling", &ThermalMathematicalModel::add_one_way_coupling,
+           "upstream"_a, "downstream"_a, "value"_a,
+           "Add the one-way coupling [W/K] from upstream to downstream (see "
+           "OneWayCouplings), overwriting the value of an existing one.")
       .def("flow_conductive",
            static_cast<PairFlowMethod>(
                &ThermalMathematicalModel::flow_conductive),
@@ -510,6 +528,11 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
                &ThermalMathematicalModel::flow_radiative),
            "node_nums_1"_a, "node_nums_2"_a,
            "Compute total radiative heat flow [W] between two node groups.")
+      .def("flow_one_way", &ThermalMathematicalModel::flow_one_way,
+           "upstream"_a, "downstream"_a,
+           "Heat [W] the one-way coupling from upstream carries into "
+           "downstream, G (T_upstream - T_downstream): advected, so the "
+           "upstream node does not lose it.")
       .def("find_entity", &ThermalMathematicalModel::find_entity, "text"_a,
            "Resolve an entity string to an Entity, or None if invalid.")
       .def("entity", &ThermalMathematicalModel::entity, "text"_a,
@@ -598,7 +621,26 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
                                                 span_of(values), merge);
           },
           "node_1"_a, "node_2"_a, "values"_a, "merge"_a = CouplingMerge::OVERWRITE,
-          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_couplings_doc);
+          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_couplings_doc)
+      .def(
+          "add_one_way_couplings",
+          [](ThermalMathematicalModel &self, const InArray<std::int64_t> &upstream,
+             const InArray<std::int64_t> &downstream, const DoubleArray &values,
+             CouplingMerge merge) {
+            return add_one_way_couplings_int64(self.one_way_couplings(), upstream, downstream,
+                                               values, merge);
+          },
+          "upstream"_a, "downstream"_a, "values"_a, "merge"_a = CouplingMerge::OVERWRITE,
+          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_one_way_couplings_doc)
+      .def(
+          "add_one_way_couplings",
+          [](ThermalMathematicalModel &self, const InArray<NodeNum> &upstream,
+             const InArray<NodeNum> &downstream, const DoubleArray &values, CouplingMerge merge) {
+            return self.add_one_way_couplings(span_of(upstream), span_of(downstream),
+                                              span_of(values), merge);
+          },
+          "upstream"_a, "downstream"_a, "values"_a, "merge"_a = CouplingMerge::OVERWRITE,
+          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_one_way_couplings_doc);
 
   register_thermal_model(m);
 }

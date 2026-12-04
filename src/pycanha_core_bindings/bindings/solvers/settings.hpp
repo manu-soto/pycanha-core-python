@@ -486,6 +486,9 @@ inline void register_resolution(nb::module_ &m) {
               "Whether the model has radiative couplings; None when no model is "
               "known (factorization AUTO then stays AUTO and the Cholesky check "
               "is skipped).")
+      .def_rw("has_one_way", &ResolveContext::has_one_way,
+              "Whether the model has one-way couplings, which make the matrix "
+              "unsymmetric like radiation does; None is read as none.")
       .def_rw("mkl_available", &ResolveContext::mkl_available,
               "Whether this build has MKL (PARDISO and LAPACK).")
       .def_rw("accelerate_available", &ResolveContext::accelerate_available,

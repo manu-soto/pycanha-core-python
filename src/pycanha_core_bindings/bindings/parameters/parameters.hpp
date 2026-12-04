@@ -378,6 +378,7 @@ inline void register_entities(nb::module_ &m) {
       .value("QR", EntityType::qr, "Other heat load")
       .value("GL", EntityType::gl, "Conductive coupling")
       .value("GR", EntityType::gr, "Radiative coupling")
+      .value("GF", EntityType::gf, "One-way coupling (upstream, downstream)")
       .export_values();
 
   nb::class_<Entity> entity(
@@ -436,6 +437,10 @@ inline void register_entities(nb::module_ &m) {
                   "Create a conductive coupling entity.")
       .def_static("gr", &Entity::gr, "network"_a, "node_1"_a, "node_2"_a,
                   nb::keep_alive<0, 1>(), "Create a radiative coupling entity.")
+      .def_static("gf", &Entity::gf, "network"_a, "upstream"_a,
+                  "downstream"_a, nb::keep_alive<0, 1>(),
+                  "Create a one-way coupling entity; the order of the nodes "
+                  "is kept.")
       // Long-name convenience factories
       .def_static("temperature", &Entity::temperature, "network"_a, "node"_a,
                   nb::keep_alive<0, 1>(), "Alias for Entity.t().")
@@ -455,6 +460,9 @@ inline void register_entities(nb::module_ &m) {
                   "node_2"_a, nb::keep_alive<0, 1>(), "Alias for Entity.gl().")
       .def_static("radiative", &Entity::radiative, "network"_a, "node_1"_a,
                   "node_2"_a, nb::keep_alive<0, 1>(), "Alias for Entity.gr().")
+      .def_static("one_way", &Entity::one_way, "network"_a, "upstream"_a,
+                  "downstream"_a, nb::keep_alive<0, 1>(),
+                  "Alias for Entity.gf().")
       // ── Instance methods ────────────────────────────────────────────
       .def_prop_ro("type", &Entity::type,
                    "Entity type (EntityType enum value).")

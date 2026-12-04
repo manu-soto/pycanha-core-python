@@ -86,6 +86,11 @@ Couplings
    :special-members: __init__
    :exclude-members: __dict__, __weakref__, __module__
 
+.. autoclass:: OneWayCouplings
+   :members:
+   :special-members: __init__
+   :exclude-members: __dict__, __weakref__, __module__
+
 Thermal data
 ------------
 
