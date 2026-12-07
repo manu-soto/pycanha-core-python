@@ -612,6 +612,87 @@ inline void register_radiative(nb::module_& m) {
       .def_rw("triangulation", &rad::AccumConfig::triangulation,
               "Applies to the VF and the exchange accumulator alike.");
 
+  // ---- escape-direction tally ---------------------------------------------
+  // Before the exchange accumulators: their constructors take an
+  // EscapeTallyConfig as a default argument value.
+  nb::class_<rad::EscapeTallyConfig>(
+      m, "EscapeTallyConfig",
+      "Escape-direction tally of an exchange accumulator. Besides adding the "
+      "energy a path carries out of the scene to its row's space column, the "
+      "trace bins it by the direction it leaves in (scene frame) on a "
+      "DirectionGrid: per row, the share of its emission that leaves through "
+      "each cell of the sphere. By reciprocity that is what the row absorbs "
+      "from a distant source in those directions, so the loads of a planet "
+      "or of any other far-away radiance are a sum over the cells for any "
+      "number of positions, without tracing again (ExchangeResult.escape).\n\n"
+      "Memory (estimate_memory and estimate_node_memory count it): rows x "
+      "resolution^2 u64 cells on the device (the accumulator's rows Dense, "
+      "tile_rows Tiled), as much host-visible memory while they are read "
+      "back, and Tiled a dense host row for each row something escapes from. "
+      "Refused: a resolution above DirectionGrid.max_resolution, a buffer "
+      "beyond a 32-bit cell index or the device's storage-buffer range (use "
+      "Tiled or a coarser grid), a scene with a planet part, normal_emission "
+      "traces, and the Metal backend, which does not trace it yet.")
+      .def(
+          "__init__",
+          [](rad::EscapeTallyConfig* self, std::uint32_t resolution) {
+            new (self) rad::EscapeTallyConfig{resolution};
+          },
+          "resolution"_a = 0,
+          "Build a tally configuration; resolution 0 (the default) traces no "
+          "tally.")
+      .def_rw("resolution", &rad::EscapeTallyConfig::resolution,
+              "Cells per side of the grid: resolution^2 cells of solid angle "
+              "4 pi / resolution^2 each (64: 4096 cells of about 3.2 "
+              "degrees). 0 traces no tally, and the exchange kernel then runs "
+              "as it does without one. At most DirectionGrid.max_resolution.");
+
+  auto direction_grid = nb::class_<rad::DirectionGrid>(
+      m, "DirectionGrid",
+      "The direction grid of the escape-direction tally: the unit sphere cut "
+      "into resolution x resolution cells of EQUAL solid angle, 4 pi / "
+      "resolution^2 each.\n\n"
+      "The sphere is folded onto the square [-1, 1]^2 by the equal-area "
+      "octahedral map: the upper hemisphere (z >= 0) fills the diamond |u| + "
+      "|v| <= 1 and the lower one the four corners outside it; in each "
+      "octant the distance |u| + |v| from the centre (2 minus it below the "
+      "equator) is sqrt(1 - |z|), and the share of it along v is the azimuth "
+      "atan2(|y|, |x|) over pi / 2. The map's Jacobian is constant, so a "
+      "uniform sub-grid of a cell's square samples the cell's directions "
+      "uniformly. The cells of a resolution n are unions of 2 x 2 cells of "
+      "resolution 2n. Cells are numbered row by row, bin = j * n + i, with i "
+      "the column along u and j the row along v.\n\n"
+      "The exchange kernel bins in single precision with the same formulas, "
+      "so a direction within a few float roundings of a cell boundary may "
+      "land in the neighbouring cell there.");
+  direction_grid.attr("max_resolution") = rad::DirectionGrid::max_resolution;
+  direction_grid
+      .def(nb::init<std::uint32_t>(), "resolution"_a,
+           "A grid of resolution x resolution cells; ValueError unless 1 <= "
+           "resolution <= max_resolution.")
+      .def("resolution", &rad::DirectionGrid::resolution,
+           "Cells per side of the grid.")
+      .def("num_bins", &rad::DirectionGrid::num_bins,
+           "Number of cells, resolution^2.")
+      .def("bin_solid_angle", &rad::DirectionGrid::bin_solid_angle,
+           "Solid angle of every cell [sr].")
+      .def("bin", &rad::DirectionGrid::bin, "direction"_a,
+           "The cell a direction (any nonzero length, scene frame) falls in.")
+      .def("center", &rad::DirectionGrid::center, "bin"_a,
+           "The unit direction of the centre of a cell's square; IndexError "
+           "for a bin outside the grid.")
+      .def_static("square", &rad::DirectionGrid::square, "direction"_a,
+                  "The point (u, v) of the square [-1, 1]^2 a direction (any "
+                  "nonzero length) maps to.")
+      .def_static("direction", &rad::DirectionGrid::direction, "square_u"_a,
+                  "square_v"_a,
+                  "The unit direction of a point of the square, u and v in "
+                  "[-1, 1]: the inverse of square().")
+      .def("__repr__", [](const rad::DirectionGrid& g) {
+        return "<DirectionGrid resolution=" + std::to_string(g.resolution()) +
+               ">";
+      });
+
   // ---- results ------------------------------------------------------------
   nb::class_<rad::TraceStats>(
       m, "TraceStats",
@@ -706,6 +787,33 @@ inline void register_radiative(nb::module_& m) {
           "the traced band makes H non-invertible, so the debugging matrix "
           "carries the form that cannot be reconstructed.")
       .def_prop_ro(
+          "escape",
+          [](const rad::ExchangeResult& r) -> std::optional<rad::SparseMatrix> {
+            return r.escape;
+          },
+          "The escape-direction tally as a scipy.sparse.csr_matrix, or None "
+          "unless the accumulator traced one (EscapeTallyConfig). Rows are "
+          "the faces, columns the resolution^2 cells of the DirectionGrid, "
+          "and entry (i, b) is A_i eps_i times the share of face i's emission "
+          "that left the scene through cell b (m^2), eps the traced band's "
+          "absorptivity (alpha_sol in the solar band): the space column's "
+          "scaling, so a row sums to the space column (under "
+          "ConstrainedLeastSquares, whose projection moves the stored space "
+          "column, each row is scaled to sum to the stored one). Directions "
+          "are those the paths leave in, scene frame: from the spacecraft "
+          "toward what lies that way.\n\n"
+          "By reciprocity, a distant radiance L (W m^-2 sr^-1) in the traced "
+          "band arriving from those directions is absorbed by face i at "
+          "Q_i = pi * sum_b escape(i, b) * Lbar_b, with Lbar_b the mean of L "
+          "over the whole cell: at a planet's limb the covered fraction of "
+          "the cell times the radiance there, not a test of the cell's "
+          "centre. The fold takes a cell's escapes as spread evenly over it; "
+          "the error left is second order in the cell size while the disc "
+          "spans many cells and first order once it is a few cells wide. "
+          "Its Monte-Carlo noise, about sqrt((1 - F) / (F rays)) of the load "
+          "for a black face of view factor F to the source, is shared by "
+          "every position the tally serves.")
+      .def_prop_ro(
           "stats",
           [](const rad::ExchangeResult& r) -> const rad::TraceStats& {
             return r.stats;
@@ -745,7 +853,18 @@ inline void register_radiative(nb::module_& m) {
           },
           nb::rv_policy::reference_internal,
           "TraceStats for this result (no per-entry standard errors or "
-          "reciprocity residual: those are face-pair quantities).");
+          "reciprocity residual: those are face-pair quantities).")
+      .def_prop_ro(
+          "escape",
+          [](const rad::NodeExchangeResult& r)
+              -> std::optional<rad::SparseMatrix> { return r.escape; },
+          "The escape-direction tally in node rows as a "
+          "scipy.sparse.csr_matrix, or None unless the accumulator traced "
+          "one (EscapeTallyConfig): rows are `nodes`, columns the cells of "
+          "the DirectionGrid, entry (n, b) the sum over the faces of node n "
+          "of ExchangeResult.escape's (i, b), up to float rounding as "
+          "`factors`. A row sums to the node's space column, and Q_n = pi * "
+          "sum_b escape(n, b) * Lbar_b as there.");
 
   nb::class_<rad::SolarResult>(
       m, "SolarResult",
@@ -786,7 +905,20 @@ inline void register_radiative(nb::module_& m) {
       .def_ro("gpu_bytes_scene", &rad::MemoryEstimate::gpu_bytes_scene,
               "Resident scene cost: geometry, acceleration structures, tables.")
       .def_ro("host_bytes_block", &rad::MemoryEstimate::host_bytes_block,
-              "One readback block for the configured layout.");
+              "One readback block for the configured layout.")
+      .def_ro("gpu_bytes_escape", &rad::MemoryEstimate::gpu_bytes_escape,
+              "Escape-direction tally cells on the device: rows x "
+              "resolution^2 x 8 B with the layout's rows (all of them Dense, "
+              "tile_rows Tiled); 0 without a tally.")
+      .def_ro("host_bytes_escape_readback",
+              &rad::MemoryEstimate::host_bytes_escape_readback,
+              "The host-visible staging buffer of one read of the tally "
+              "cells, as large as they are, held only while a result (Dense) "
+              "or a block (Tiled) is read.")
+      .def_ro("host_bytes_escape_rows",
+              &rad::MemoryEstimate::host_bytes_escape_rows,
+              "Tiled, at most: one dense host row of resolution^2 x 8 B for "
+              "each row something escapes from; 0 Dense.");
 
   // ---- scene + accumulator ------------------------------------------------
   nb::class_<rad::RadiativeScene>(
@@ -908,12 +1040,22 @@ inline void register_radiative(nb::module_& m) {
       .def(
           "__init__",
           [](rad::ExchangeAccumulator* self, const rad::RadiativeScene& scene,
-             rad::Band band, rad::AccumConfig config) {
-            new (self) rad::ExchangeAccumulator(scene, band, config);
+             rad::Band band, rad::AccumConfig config,
+             rad::EscapeTallyConfig escape) {
+            new (self) rad::ExchangeAccumulator(scene, band, config, escape);
           },
           "scene"_a, "band"_a, "config"_a = rad::AccumConfig{},
-          nb::keep_alive<1, 2>(),
-          "Allocate an accumulator for `scene` in `band` (Dense by default).")
+          "escape"_a = rad::EscapeTallyConfig{}, nb::keep_alive<1, 2>(),
+          "Allocate an accumulator for `scene` in `band` (Dense by default). "
+          "`escape` with a nonzero resolution also tallies the escaping "
+          "energy by direction (ExchangeResult.escape), in the same layout "
+          "and with the same guarantees. ValueError for a resolution above "
+          "DirectionGrid.max_resolution, for a tally whose cell index would "
+          "not fit the kernel's 32 bits or whose buffer exceeds the device's "
+          "storage-buffer range (then use the Tiled layout or a coarser "
+          "grid), for a scene with a planet part and on the Metal backend, "
+          "which does not trace it yet; accumulate_exchange refuses a "
+          "normal_emission trace into a tally.")
       .def("reset", &rad::ExchangeAccumulator::reset,
            "Clear all accumulated energy.")
       .def("result", &rad::ExchangeAccumulator::result,
@@ -922,7 +1064,9 @@ inline void register_radiative(nb::module_& m) {
       .def("conservation_error", &rad::ExchangeAccumulator::conservation_error,
            "Max over rows of abs(full row sum - rays * scale) in raw "
            "fixed-point units. Zero by construction, so a nonzero value means "
-           "a broken kernel, not Monte-Carlo noise.");
+           "a broken kernel, not Monte-Carlo noise. With an escape tally, "
+           "also the max over rows of abs(tally row sum - space cell), zero "
+           "by construction as well.");
 
   nb::class_<rad::NodeExchangeAccumulator>(
       m, "NodeExchangeAccumulator",
@@ -936,24 +1080,33 @@ inline void register_radiative(nb::module_& m) {
           "__init__",
           [](rad::NodeExchangeAccumulator* self,
              const rad::RadiativeScene& scene, rad::Band band,
-             const Eigen::VectorXi& node_numbers, rad::AccumConfig config) {
+             const Eigen::VectorXi& node_numbers, rad::AccumConfig config,
+             rad::EscapeTallyConfig escape) {
             new (self) rad::NodeExchangeAccumulator(
                 scene, band,
                 std::span<const NodeNum>(
                     node_numbers.data(),
                     static_cast<std::size_t>(node_numbers.size())),
-                config);
+                config, escape);
           },
           "scene"_a, "band"_a, "node_numbers"_a,
-          "config"_a = rad::AccumConfig{}, nb::keep_alive<1, 2>(),
+          "config"_a = rad::AccumConfig{},
+          "escape"_a = rad::EscapeTallyConfig{}, nb::keep_alive<1, 2>(),
           "Allocate a node accumulator for `scene` in `band`. node_numbers: "
           "one per scene face, -1 (NO_NODE) for a face in no node, as "
           "aggregate_matrix takes them. Layout Dense (node x node on the "
-          "card) by default, or Tiled over node rows.")
+          "card) by default, or Tiled over node rows. escape (optional): "
+          "the escape-direction tally in node rows "
+          "(NodeExchangeResult.escape).")
       .def("reset", &rad::NodeExchangeAccumulator::reset,
            "Clear all accumulated energy and the emitter set.")
       .def("result", &rad::NodeExchangeAccumulator::result,
-           "Read back + sum into a NodeExchangeResult (callable repeatedly).");
+           "Read back + sum into a NodeExchangeResult (callable repeatedly).")
+      .def("escape_balance_error",
+           &rad::NodeExchangeAccumulator::escape_balance_error,
+           "With an escape tally, the max over node rows of abs(tally row "
+           "sum - space cell) in raw fixed-point units: zero by construction, "
+           "so a nonzero value means a broken kernel. Zero without a tally.");
 
   nb::class_<rad::SolarAccumulator>(
       m, "SolarAccumulator",
@@ -972,11 +1125,13 @@ inline void register_radiative(nb::module_& m) {
            "Read back into a SolarResult in watts (callable repeatedly).");
 
   m.def("estimate_memory", &rad::estimate_memory, "scene"_a,
-        "config"_a = rad::AccumConfig{},
+        "config"_a = rad::AccumConfig{}, "escape"_a = rad::EscapeTallyConfig{},
         "Byte requirements of `config` on `scene`, so a run can fail fast "
-        "with a clear message instead of exhausting device memory mid-trace.");
+        "with a clear message instead of exhausting device memory mid-trace; "
+        "with `escape`, the escape-direction tally's too.");
   m.def("estimate_node_memory", &rad::estimate_node_memory, "scene"_a,
         "num_nodes"_a, "config"_a = rad::AccumConfig{},
+        "escape"_a = rad::EscapeTallyConfig{},
         "The same for a NodeExchangeAccumulator over `num_nodes` nodes: its "
         "rows are nodes and its row stride num_nodes + 1 + "
         "num_virtual_columns.");

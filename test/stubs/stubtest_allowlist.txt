@@ -39,6 +39,8 @@ pycanha_core\.parameters\.Entity\.solar_heat
 pycanha_core\.parameters\.Entity\.t
 pycanha_core\.parameters\.Entity\.temperature
 pycanha_core\.radiative\.Device\.create
+pycanha_core\.radiative\.DirectionGrid\.direction
+pycanha_core\.radiative\.DirectionGrid\.square
 pycanha_core\.solvers\.Settings\.from_dict
 
 # A class without a bound constructor gets nanobind's __init__, which takes

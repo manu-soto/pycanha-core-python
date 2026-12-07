@@ -75,6 +75,24 @@ Settings
    :special-members: __init__
    :exclude-members: __dict__, __weakref__, __module__
 
+Escape-direction tally
+----------------------
+
+An exchange accumulator built with an :class:`EscapeTallyConfig` also bins the
+energy that leaves the scene by the direction it leaves in, on a
+:class:`DirectionGrid` of equal solid-angle cells
+(:attr:`ExchangeResult.escape`).
+
+.. autoclass:: EscapeTallyConfig
+   :members:
+   :special-members: __init__
+   :exclude-members: __dict__, __weakref__, __module__
+
+.. autoclass:: DirectionGrid
+   :members:
+   :special-members: __init__
+   :exclude-members: __dict__, __weakref__, __module__
+
 Scene and accumulators
 ----------------------
 
