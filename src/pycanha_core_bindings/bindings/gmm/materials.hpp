@@ -79,5 +79,13 @@ inline void OpticalMaterial_b(nb::module_& m) {
                    "emissivity against the temperature [K] of the face's node, "
                    "or \"\" for none. Only a radiative.RadiativeRetracer reads "
                    "it, when it is initialised; every other user of the "
-                   "material, a plain trace included, reads emissivity_ir.");
+                   "material, a plain trace included, reads emissivity_ir.")
+      .def_prop_rw("absorptivity_solar_table",
+                   &OpticalMaterial::absorptivity_solar_table,
+                   &OpticalMaterial::set_absorptivity_solar_table,
+                   "The table of the model's Parameters that gives the solar "
+                   "absorptivity against the temperature [K] of the face's "
+                   "node, or \"\" for none. A trace reads absorptivity_solar; "
+                   "radiative.materials_at_temperatures reads the table, and "
+                   "radiative.rescale_absorption carries traced loads to it.");
 }

@@ -26,6 +26,8 @@
 #include "bindings/utils/logger.hpp"
 #include "pycanha-core/globals.hpp"
 #include "pycanha-core/gmm/geometrymodel.hpp"
+#include "pycanha-core/parameters/parameters.hpp"
+#include "pycanha-core/radiative/optical_tables.hpp"
 #include "pycanha-core/radiative/radiative.hpp"
 #include "pycanha-core/radiative/retracer.hpp"
 #include "pycanha-core/solvers/retracer.hpp"
@@ -223,6 +225,72 @@ inline void register_retracer(nb::module_& m) {
           "A copy of what the retracer has done since initialize().");
 }
 
+// Temperature-dependent absorptances: the checks of the tables a material
+// table names, the properties of every face at its temperature, and absorbed
+// loads carried from a trace to other absorptances with their error bound.
+inline void register_optical_tables(nb::module_& m) {
+  m.def("check_optical_tables", &rad::check_optical_tables, "materials"_a,
+        "parameters"_a,
+        "Check every IR emissivity and solar absorptivity table `materials` "
+        "names against `parameters`: present, Constant or Throw "
+        "extrapolation, every breakpoint in [0, 1] and, with the band's "
+        "specular reflectance and transmissivity of the row, at most 1. "
+        "Raises ValueError naming the table and the row.");
+
+  m.def(
+      "materials_at_temperatures",
+      [](const rad::MaterialTable& materials,
+         const Eigen::VectorXd& face_temperatures,
+         const pycanha::Parameters& parameters) {
+        return rad::materials_at_temperatures(
+            materials,
+            std::span<const double>(
+                face_temperatures.data(),
+                static_cast<std::size_t>(face_temperatures.size())),
+            parameters);
+      },
+      "materials"_a, "face_temperatures"_a, "parameters"_a,
+      "A material table with one row per face (face f uses row f; -1 kept), "
+      "each face's tabled IR emissivity and solar absorptivity at "
+      "face_temperatures[f] [K]; NaN keeps the material's numbers. Every "
+      "result for the same `materials` has the same face mapping, so a scene "
+      "built from one takes any other through update_materials. The tables "
+      "are checked first (check_optical_tables).");
+
+  nb::class_<rad::RescaledAbsorption>(
+      m, "RescaledAbsorption",
+      "Absorbed power per face carried from the absorptances of a trace to "
+      "others, with the bound of what that misses.")
+      .def_prop_ro(
+          "absorbed",
+          [](const rad::RescaledAbsorption& r)
+              -> Eigen::Ref<const Eigen::VectorXd> { return r.absorbed; },
+          nb::rv_policy::reference_internal,
+          "(Nf,) W: the traced power times each face's absorptance ratio.")
+      .def_ro("bound", &rad::RescaledAbsorption::bound,
+              "Upper bound of the sum over faces of |exact - absorbed| [W]; "
+              "inf when a face that absorbed nothing now absorbs.");
+
+  m.def(
+      "rescale_absorption",
+      [](const Eigen::VectorXd& absorbed, const rad::MaterialTable& traced,
+         const rad::MaterialTable& current, rad::Band band) {
+        return rad::rescale_absorption(
+            std::span<const double>(absorbed.data(),
+                                    static_cast<std::size_t>(absorbed.size())),
+            traced, current, band);
+      },
+      "absorbed"_a, "traced"_a, "current"_a, "band"_a,
+      "Carry the power per face of a trace made with `traced` (a "
+      "SolarResult's total, or what faces absorb from any source in that "
+      "band) to the absorptances of `current`: each face times current / "
+      "traced absorptance (solar absorptivity for Band.Solar, IR emissivity "
+      "for Band.IR). Exact for light that arrives straight or through "
+      "specular and transmitted paths; the light other faces now reflect "
+      "diffusely more or less is at most `bound` in total. The specular "
+      "reflectance and transmissivity of the band must not change.");
+}
+
 inline void register_radiative(nb::module_& m) {
   // ---- virtual bucket columns ---------------------------------------------
   // Every matrix result appends these columns after the num_faces real
@@ -384,6 +452,12 @@ inline void register_radiative(nb::module_& m) {
               "that gives the IR emissivity against temperature, or \"\"; "
               "empty, or one entry per row. A trace reads the numbers; only "
               "RadiativeRetracer reads the tables.")
+      .def_rw("absorptivity_solar_tables",
+              &rad::MaterialTable::absorptivity_solar_tables,
+              "Per row of `properties`: the table of the model's Parameters "
+              "that gives the solar absorptivity against temperature, or "
+              "\"\"; empty, or one entry per row. A trace reads the numbers; "
+              "see materials_at_temperatures and rescale_absorption.")
       .def_rw("face_material", &rad::MaterialTable::face_material,
               "(Nf,) per-face row index into `properties`, or -1.")
       .def_rw("face_active", &rad::MaterialTable::face_active,
@@ -1058,6 +1132,7 @@ inline void register_radiative(nb::module_& m) {
       "face_flux_w_m2"_a, "node_numbers"_a, "face_areas"_a,
       "Face->node flux reduction: W per node from W/m^2 per face.");
 
+  register_optical_tables(m);
   register_retracer(m);
 }
 
