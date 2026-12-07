@@ -128,7 +128,16 @@ inline void register_conduction(nb::module_& m) {
               "gives (BulkTables).")
       .def_rw("conductivity_mean", &cond::TmmBuildOptions::conductivity_mean,
               "Where an in-plane conductance formula reads the conductivity "
-              "(ConductivityMean).");
+              "(ConductivityMean).")
+      .def_rw("cut_face_pair_links", &cond::TmmBuildOptions::cut_face_pair_links,
+              "Keep the in-plane conductors of face pairs that a cut leaves in "
+              "part: each one is taken over the part of the shared edge that "
+              "both face pairs still border, between references moved as far "
+              "as the cut moves each face pair's centroid. Off (the default), "
+              "they are removed. Either way a face pair cut away completely has "
+              "none. Applies to build_tmm_from_gmm, which has the cut "
+              "triangulation; build_network_part, given fractions and "
+              "centroids alone, removes them.");
 
   // ---- diagnostics --------------------------------------------------------
   nb::enum_<cond::DiagnosticCode>(
@@ -219,12 +228,18 @@ inline void register_conduction(nb::module_& m) {
       .def_ro("face_pairs_removed", &cond::TmmBuildReport::face_pairs_removed,
               "Face pairs cut away completely.")
       .def_ro("links_removed", &cond::TmmBuildReport::links_removed,
-              "In-plane links dropped because they touch a cut face pair.")
+              "In-plane links dropped because they touch a cut face pair: all "
+              "of them, or with TmmBuildOptions.cut_face_pair_links those whose "
+              "shared edge the cut takes away.")
       .def_ro("conductance_formulas", &cond::TmmBuildReport::conductance_formulas,
               "Formulas written for the conductances that follow a bulk table "
               "(BulkTables.FORMULAS).")
       .def_ro("capacity_formulas", &cond::TmmBuildReport::capacity_formulas,
               "Formulas written for the capacities that follow a bulk table.")
+      .def_ro("links_trimmed", &cond::TmmBuildReport::links_trimmed,
+              "In-plane links touching a cut face pair that were kept over the "
+              "part of their shared edge that survives "
+              "(TmmBuildOptions.cut_face_pair_links).")
       .def_ro("diagnostics", &cond::TmmBuildReport::diagnostics,
               "List of BuildDiagnostic entries.")
       .def("__repr__", [](const cond::TmmBuildReport& r) {
