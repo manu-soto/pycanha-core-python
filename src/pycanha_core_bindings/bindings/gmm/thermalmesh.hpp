@@ -107,6 +107,18 @@ inline void ThermalMesh_b(nb::module_& m) {
       .def_prop_rw("side2_optical", &ThermalMesh::get_side2_optical,
                    &ThermalMesh::set_side2_optical,
                    "Back-side optical material (None if unassigned).")
+      // --- Per-face-pair optical material ---
+      .def("get_face_optical", &ThermalMesh::get_face_optical, "face_pair"_a, "side"_a,
+           "The optical material of one side (1 or 2) of one face pair (direction 1 "
+           "fastest): its own if one was set, else the side's. Raises ValueError for a "
+           "side that is not 1 or 2.")
+      .def("set_face_optical", &ThermalMesh::set_face_optical, "face_pair"_a, "side"_a,
+           "optical"_a.none(),
+           "Give one side (1 or 2) of one face pair its own optical material; None "
+           "returns it to the side's. Raises ValueError for a side that is not 1 or 2 "
+           "or a face pair outside the grid.")
+      .def_prop_ro("num_face_opticals", &ThermalMesh::num_face_opticals,
+                   "How many face sides have an optical material of their own.")
       // --- Per-side tmm-node assignment ---
       .def_prop_rw("node1_start", &ThermalMesh::get_node1_start,
                    &ThermalMesh::set_node1_start,

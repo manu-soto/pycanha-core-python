@@ -33,6 +33,21 @@ class TestThermalMesh:
         assert mesh.side2_thick == pytest.approx(1.0e-3)
         assert mesh.side1_color.red == 255
 
+    def test_a_face_side_takes_its_own_optical(self):
+        paint = gmm.OpticalMaterial("paint", 0.8, 0.3)
+        mirror = gmm.OpticalMaterial("mirror", 0.05, 0.1)
+        mesh = gmm.ThermalMesh([0.0, 0.5, 1.0], [0.0, 0.5, 1.0])
+        mesh.side1_optical = paint
+        mesh.set_face_optical(3, 1, mirror)
+        assert mesh.num_face_opticals == 1
+        assert mesh.get_face_optical(3, 1).name == "mirror"
+        assert mesh.get_face_optical(2, 1).name == "paint"
+        assert mesh.get_face_optical(3, 2) is None
+        with pytest.raises(ValueError):
+            mesh.set_face_optical(4, 1, mirror)
+        mesh.set_face_optical(3, 1, None)
+        assert mesh.num_face_opticals == 0
+
     def test_activity_defaults_to_both_in_both_physics(self):
         mesh = gmm.ThermalMesh()
         assert mesh.radiative_active_side == gmm.ActiveSide.BOTH
