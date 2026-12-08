@@ -38,6 +38,11 @@ def _trimmed_plate_model():
     return model
 
 
+def _pairs(model):
+    node_1, node_2, _ = model.tmm.conductive_couplings.to_arrays()
+    return {(min(a, b), max(a, b)) for a, b in zip(node_1.tolist(), node_2.tolist())}
+
+
 def test_the_option_is_off_by_default():
     options = cond.TmmBuildOptions()
     assert options.cut_face_pair_links is False
@@ -56,8 +61,8 @@ def test_by_default_the_links_of_cut_face_pairs_go():
     assert report.links_trimmed == 0
     couplings = model.tmm.conductive_couplings
     assert couplings.get_coupling_value(101, 102) == pytest.approx(THICKNESS * 0.2 / 0.25)
-    assert not couplings.coupling_exists(105, 106)
-    assert not couplings.coupling_exists(101, 105)
+    # Only the whole row keeps its links.
+    assert _pairs(model) == {(101, 102), (102, 103), (103, 104)}
 
 
 def test_kept_links_are_those_of_the_finer_grid():
@@ -65,6 +70,7 @@ def test_kept_links_are_those_of_the_finer_grid():
     report = model.build_tmm_from_gmm(cond.TmmBuildOptions(cut_face_pair_links=True))
     assert report.links_trimmed == 7
     assert report.links_removed == 0
+    assert len(_pairs(model)) == 3 + 7
     couplings = model.tmm.conductive_couplings
     # What is left of a face pair is a rectangle: shared edge over the
     # distance between the centres.
