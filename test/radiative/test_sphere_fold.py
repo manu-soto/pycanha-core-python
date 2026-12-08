@@ -124,3 +124,67 @@ def test_one_band_and_argument_errors():
     unordered = rad.DirectionSamples(directions, np.full(72, 1.0), np.full(72, 0.1), cell[::-1].copy())
     with pytest.raises(ValueError):
         rad.fold_distant_sphere(unordered, centres, sun, RADIUS, plate, plate)
+
+
+@pytest.mark.parametrize(
+    ("where", "value"),
+    [
+        ("centre", np.nan),
+        ("centre", np.inf),
+        ("sun", np.nan),
+        ("inside", 0.5),
+        ("surface", 1.0),
+        ("planet centre", 0.0),
+        ("long sun", 2.0),
+        ("no sun", 0.0),
+    ],
+)
+def test_positions_the_fold_cannot_use_are_refused(where, value):
+    samples, directions, cell, weight, n_cells = _samples(12, 6, 1)
+    plate = _plate_map(directions, cell, weight, n_cells, (0.0, 0.0, -1.0))
+    centres = np.array([[0.0, 0.0, -DISTANCE], [1.0e5, 0.0, -DISTANCE]])
+    sun = np.array([[0.0, 0.0, 1.0], [0.0, 0.6, 0.8]])
+    rad.fold_distant_sphere(samples, centres, sun, RADIUS, plate, plate)
+    if where == "centre":
+        centres[1, 0] = value
+    elif where == "sun":
+        sun[1, 2] = value
+    elif where in ("inside", "surface", "planet centre"):
+        centres[1] = [0.0, 0.0, -value * RADIUS]
+    else:
+        sun[0] *= value
+    with pytest.raises(ValueError):
+        rad.fold_distant_sphere(samples, centres, sun, RADIUS, plate, plate)
+
+
+def test_each_band_has_the_rows_of_its_own_map():
+    samples, directions, cell, weight, n_cells = _samples(36, 18, 2)
+    plate = _plate_map(directions, cell, weight, n_cells, np.array([0.3, 0.0, -1.0]) / np.sqrt(1.09))
+    two_rows = csr_matrix(np.vstack([plate.toarray(), 2.0 * plate.toarray()]))
+    centres = np.array([[0.0, 0.0, -DISTANCE], [1.0e6, 0.0, -DISTANCE]])
+    sun = np.array([[0.6, 0.0, 0.8], [0.0, 0.6, 0.8]])
+    one = rad.fold_distant_sphere(samples, centres, sun, RADIUS, plate, plate)
+    two = rad.fold_distant_sphere(samples, centres, sun, RADIUS, plate, two_rows)
+    assert np.asarray(two.emitted).shape == (2, 1)
+    assert np.asarray(two.reflected).shape == (2, 2)
+    np.testing.assert_array_equal(np.asarray(two.reflected)[:, 1], 2.0 * np.asarray(one.reflected)[:, 0])
+
+
+def test_the_maps_are_read_in_place_and_the_results_scaled_in_place():
+    samples, directions, cell, weight, n_cells = _samples(12, 6, 1)
+    plate = _plate_map(directions, cell, weight, n_cells, (0.0, 0.0, -1.0))
+    centres = np.array([[0.0, 0.0, -DISTANCE]])
+    sun = np.array([[0.0, 0.0, 1.0]])
+    result = rad.fold_distant_sphere(samples, centres, sun, RADIUS, plate, plate)
+    emitted = np.asarray(result.emitted)
+    assert np.shares_memory(emitted, np.asarray(result.emitted))
+    before = emitted[0, 0]
+    emitted *= 3.0
+    assert np.asarray(result.emitted)[0, 0] == 3.0 * before
+    # only the arrays of a csr_matrix of float64 values and int32 indices are read in place
+    wide = plate.copy()
+    wide.indices, wide.indptr = wide.indices.astype(np.int64), wide.indptr.astype(np.int64)
+    with pytest.raises(TypeError):
+        rad.fold_distant_sphere(samples, centres, sun, RADIUS, wide, None)
+    with pytest.raises(TypeError):
+        rad.fold_distant_sphere(samples, centres, sun, RADIUS, plate.astype(np.float32), None)

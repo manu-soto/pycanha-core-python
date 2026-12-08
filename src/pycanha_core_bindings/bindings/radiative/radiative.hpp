@@ -103,12 +103,13 @@ inline void register_sphere_fold(nb::module_& m) {
 
   nb::class_<rad::SphereFold>(
       m, "SphereFold",
-      "Loads of a distant sphere per position (rows) and map row (columns); "
-      "empty for a map that was not given.")
+      "Loads of a distant sphere per position (rows) and row of the band's "
+      "map (columns); empty for a map that was not given. The arrays are "
+      "views of the result's own memory, writable, so that they can be "
+      "scaled in place.")
       .def_prop_ro(
           "emitted",
-          [](const rad::SphereFold& r)
-              -> Eigen::Ref<const rad::SphereFold::Matrix> {
+          [](rad::SphereFold& r) -> Eigen::Ref<rad::SphereFold::Matrix> {
             return r.emitted;
           },
           nb::rv_policy::reference_internal,
@@ -116,8 +117,7 @@ inline void register_sphere_fold(nb::module_& m) {
           "diffuse emitter of unit radiosity.")
       .def_prop_ro(
           "reflected",
-          [](const rad::SphereFold& r)
-              -> Eigen::Ref<const rad::SphereFold::Matrix> {
+          [](rad::SphereFold& r) -> Eigen::Ref<rad::SphereFold::Matrix> {
             return r.reflected;
           },
           nb::rv_policy::reference_internal,
@@ -125,29 +125,43 @@ inline void register_sphere_fold(nb::module_& m) {
           "sphere's outward normal at the point seen: the load of a diffuse "
           "reflector of unit albedo under unit irradiance.");
 
+  // The maps are read in place (a map of the scipy arrays, no copy): a large
+  // map costs no more memory than the column-major copy the fold holds.
+  using MapArrays = std::optional<Eigen::Map<rad::SparseMatrix>>;
   m.def(
       "fold_distant_sphere",
       [](const rad::DirectionSamples& samples, const Points& centres,
-         const Points& sun, double radius,
-         const std::optional<rad::SparseMatrix>& emitted_map,
-         const std::optional<rad::SparseMatrix>& reflected_map) {
+         const Points& sun, double radius, const MapArrays& emitted_map,
+         const MapArrays& reflected_map) {
+        std::optional<rad::SparseMatrixRef> emitted;
+        std::optional<rad::SparseMatrixRef> reflected;
+        if (emitted_map.has_value()) {
+          emitted.emplace(*emitted_map);
+        }
+        if (reflected_map.has_value()) {
+          reflected.emplace(*reflected_map);
+        }
         return rad::fold_distant_sphere(samples, centres, sun, radius,
-                                        emitted_map, reflected_map);
+                                        emitted, reflected);
       },
       "samples"_a, "centres"_a, "sun"_a, "radius"_a,
       "emitted_map"_a = nb::none(), "reflected_map"_a = nb::none(),
       nb::call_guard<nb::gil_scoped_release>(),
-      "Fold direction maps (one column per cell) with a sphere of `radius` "
-      "[m] whose centre, seen from the spacecraft, is centres[p] (P, 3) and "
-      "which is lit from the unit direction sun[p]. Each sample stands for a "
-      "cap of its solid angle; the share of it the sphere's disc covers is "
-      "exact, and the point seen is where the sample meets the sphere (or "
-      "the limb point nearest to a sample that passes by). Positions with "
-      "the same centre share the geometry; positions are folded in parallel "
-      "and the result does not depend on the threads. ValueError for "
-      "inconsistent sizes, cells out of order or beyond the maps' columns, "
-      "a negative share or radius, or a radius not positive. Releases the "
-      "GIL.");
+      "Fold direction maps (one column per cell; each band's result has the "
+      "rows of its own map) with a sphere of `radius` [m] whose centre, seen "
+      "from the spacecraft, is centres[p] (P, 3) and which is lit from the "
+      "unit direction sun[p]. Each sample stands for a cap of its solid "
+      "angle; the share of it the sphere's disc covers is exact, and the "
+      "point seen is where the sample meets the sphere (or the limb point "
+      "nearest to a sample that passes by). Positions with the same centre "
+      "share the geometry; positions are folded in parallel and the result "
+      "does not depend on the threads. The maps are scipy.sparse.csr_matrix "
+      "of float64 values and int32 indices (TypeError otherwise), read in "
+      "place; they must not change during the call. ValueError for "
+      "inconsistent sizes, cells out of order or beyond the maps' columns, a "
+      "negative share or radius, a value that is not finite, a direction "
+      "that is not a unit vector, a radius not positive or a centre not "
+      "outside the sphere. Releases the GIL.");
 }
 
 // The radiative couplings that follow temperature-dependent IR emissivities
