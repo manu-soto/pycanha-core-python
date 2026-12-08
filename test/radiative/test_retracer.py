@@ -37,10 +37,10 @@ def paint_emissivity(temperature):
     return EPS_LOW + (EPS_HIGH - EPS_LOW) * (clamped - T_LOW) / (T_HIGH - T_LOW)
 
 
-def lone_plate():
+def lone_plate(table="eps_paint"):
     """A unit plate facing +z: side 1 painted and node 1, side 2 inactive."""
     paint = gmm.OpticalMaterial("paint", 0.5, 0.3)
-    paint.emissivity_ir_table = "eps_paint"
+    paint.emissivity_ir_table = table
     mesh = gmm.ThermalMesh()
     mesh.side1_optical = paint
     mesh.node1_start = 1
@@ -218,6 +218,39 @@ class TestLonePlate:
         retracer = rad.RadiativeRetracer(device, lone_plate(), model, SPACE, few_rays())
         with pytest.raises(ValueError):
             solvers.sensitivity.JacobianPropagation(model).set_retracer(retracer)
+
+    def test_only_tabled_faces_are_checked_by_default(self):
+        device = rad.Device.create()
+        model = plate_tmm()
+        retracer = rad.RadiativeRetracer(device, lone_plate(), model, SPACE, few_rays())
+        assert retracer.retrace_d_emissivity == 0.0
+        retracer.initialize()
+        assert retracer.statistics().checked_nodes == 1
+
+        # Without a table the couplings cannot follow the temperature.
+        untabled = rad.RadiativeRetracer(device, lone_plate(table=""), plate_tmm(), SPACE, few_rays())
+        untabled.initialize()
+        assert untabled.statistics().checked_nodes == 0
+
+        # None checks every node owning an active face on its temperature.
+        by_temperature = rad.RadiativeRetracer(
+            device, lone_plate(table=""), plate_tmm(), SPACE, few_rays(), retrace_d_emissivity=None
+        )
+        assert by_temperature.retrace_d_emissivity is None
+        by_temperature.initialize()
+        assert by_temperature.statistics().checked_nodes == 1
+
+    def test_an_emissivity_threshold(self):
+        device = rad.Device.create()
+        model = plate_tmm()
+        retracer = rad.RadiativeRetracer(
+            device, lone_plate(), model, SPACE, few_rays(), retrace_d_emissivity=0.01
+        )
+        assert retracer.retrace_d_emissivity == pytest.approx(0.01)
+        with pytest.raises(ValueError):
+            rad.RadiativeRetracer(
+                device, lone_plate(), plate_tmm(), SPACE, few_rays(), retrace_d_emissivity=-0.01
+            )
 
     def test_a_missing_table_is_reported(self):
         device = rad.Device.create()

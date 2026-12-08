@@ -92,6 +92,11 @@ inline void register_retracer(nb::module_& m) {
               "Every trace since initialize(), those of initialize() included.")
       .def_ro("pattern_couplings", &rad::RetracerStatistics::pattern_couplings,
               "Radiative couplings in the model after initialize().")
+      .def_ro("checked_nodes", &rad::RetracerStatistics::checked_nodes,
+              "Nodes whose temperature can trigger a retrace: those owning an "
+              "active face whose IR emissivity is a table, or every node owning "
+              "an active face when retrace_d_emissivity is None (of the listed "
+              "nodes, with a threshold per node).")
       .def_ro("faces_without_node", &rad::RetracerStatistics::faces_without_node,
               "Active faces without a node: their properties are taken at 273.15 K "
               "and their couplings dropped.")
@@ -141,24 +146,35 @@ inline void register_retracer(nb::module_& m) {
              std::shared_ptr<pycanha::ThermalMathematicalModel> tmm, NodeNum space_node,
              const rad::TraceSettings& trace, const rad::AccumConfig& accum,
              std::set<rad::PatternState> pattern_states,
-             rad::RadiativeRetracer::RetraceThreshold retrace_dT, bool write_back) {
+             rad::RadiativeRetracer::RetraceThreshold retrace_dT, bool write_back,
+             std::optional<double> retrace_d_emissivity) {
             new (self) rad::RadiativeRetracer(device, geometry, shared_model(std::move(tmm)),
                                               space_node, trace, accum,
                                               std::move(pattern_states),
-                                              std::move(retrace_dT), write_back);
+                                              std::move(retrace_dT), write_back,
+                                              retrace_d_emissivity);
           },
           "device"_a, "gmm"_a, "tmm"_a, "space_node"_a,
           "trace"_a = rad::TraceSettings{}, "accum"_a = rad::AccumConfig{},
           "pattern_states"_a =
               std::set<rad::PatternState>{rad::PatternState::LOW, rad::PatternState::MID,
                                           rad::PatternState::HIGH},
-          "retrace_dT"_a = 0.0, "write_back"_a = true, nb::keep_alive<1, 2>(),
+          "retrace_dT"_a = 0.0, "write_back"_a = true,
+          "retrace_d_emissivity"_a.none() = 0.0, nb::keep_alive<1, 2>(),
           "Build the retracer's scene from the geometry model gmm (read here "
           "only: later changes are not seen) for the thermal model tmm, with "
           "space_node as the space node. device must outlive the retracer. "
-          "retrace_dT is one threshold [K] for every node owning an active face, "
-          "or a dict {node: threshold} checked on the listed nodes only; at 0 a "
-          "retrace follows every move of a radiating node. With write_back, "
+          "The couplings follow the temperatures only through the tabled "
+          "emissivities, so the checked nodes are those owning an active face "
+          "whose emissivity is a table. retrace_dT is one threshold [K] for "
+          "every checked node, or a dict {node: threshold} checked on the "
+          "listed nodes only (a listed node without a tabled face is dropped "
+          "with a warning). A checked node traces again when it moved more "
+          "than its threshold since the last trace and the emissivity of one "
+          "of its tabled faces changed, relative to its value then, by more "
+          "than retrace_d_emissivity; with both at 0 (the default) that is any "
+          "change of an emissivity. retrace_d_emissivity=None checks every node "
+          "owning an active face on its temperature alone. With write_back, "
           "the end of a solve inserts the couplings of the last trace that had "
           "no slot into the model, which then needs initialize() again. Raises "
           "ValueError for a negative threshold, an empty geometry or one the "
@@ -192,6 +208,12 @@ inline void register_retracer(nb::module_& m) {
           "retrace_dT",
           [](const rad::RadiativeRetracer& self) { return self.retrace_dT(); },
           "The retrace threshold: one value [K], or {node: threshold}.")
+      .def_prop_ro(
+          "retrace_d_emissivity",
+          [](const rad::RadiativeRetracer& self) { return self.retrace_d_emissivity(); },
+          "The emissivity threshold, relative to the emissivity at the last "
+          "trace, or None when the nodes are checked on their temperature "
+          "alone.")
       .def_prop_ro("write_back", &rad::RadiativeRetracer::write_back,
                    "Whether the end of a solve writes the overflow couplings "
                    "into the model.")
