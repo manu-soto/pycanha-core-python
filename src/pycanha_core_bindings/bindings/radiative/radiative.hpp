@@ -4,6 +4,7 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/set.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
@@ -456,6 +457,50 @@ inline void register_radiative(nb::module_& m) {
              "each pair and renormalizing afterwards (which partly undoes the "
              "reciprocity just imposed). Ignores `exponent`.");
 
+  nb::enum_<rad::CutoffStage>(
+      m, "CutoffStage",
+      "Where the coupling cut-off ranks the couplings of a face.")
+      .value("BeforeCombining", rad::CutoffStage::BeforeCombining,
+             "Each face ranks its own estimates (itself included) before the "
+             "two estimates of a pair are combined; a pair one face gave up is "
+             "lowered, a pair both gave up is removed, nothing is booked. "
+             "Measured against ESATAN-TMS's ray total cut-off on a closed and "
+             "an open enclosure: space is left out of the budget, a self "
+             "estimate counts and can be given up, faces are ranked one by "
+             "one whatever their node, and the combination weighs by ray "
+             "density. Details in the core's settings.hpp.")
+      .value("AfterCombining", rad::CutoffStage::AfterCombining,
+             "Each face ranks the combined couplings to other faces; "
+             "pair_rule and remainder apply.");
+
+  nb::enum_<rad::CutoffLimit>(
+      m, "CutoffLimit",
+      "Where a face of the coupling cut-off stops marking couplings.")
+      .value("AtMost", rad::CutoffLimit::AtMost,
+             "Mark while the running total of marked magnitudes stays within "
+             "the budget; the coupling that would cross it is kept.")
+      .value("AtLeast", rad::CutoffLimit::AtLeast,
+             "Mark until the running total reaches the budget, the coupling "
+             "that crosses it included.");
+
+  nb::enum_<rad::CutoffPairRule>(
+      m, "CutoffPairRule",
+      "Which of the two faces of a coupling decides that it is removed.")
+      .value("EitherFace", rad::CutoffPairRule::EitherFace,
+             "A coupling goes when either face marked it.")
+      .value("BothFaces", rad::CutoffPairRule::BothFaces,
+             "A coupling goes only when both faces marked it.");
+
+  nb::enum_<rad::CutoffRemainder>(
+      m, "CutoffRemainder",
+      "Where the coupling cut-off books what it removes.")
+      .value("Lost", rad::CutoffRemainder::Lost,
+             "In the lost column of both faces: the network no longer carries "
+             "it.")
+      .value("Space", rad::CutoffRemainder::Space,
+             "In the space column of both faces (the space node's couplings in "
+             "a square node matrix).");
+
   // ---- device -------------------------------------------------------------
   nb::class_<rad::DeviceInfo>(m, "DeviceInfo",
                               "One physical Vulkan device as seen by the "
@@ -676,22 +721,62 @@ inline void register_radiative(nb::module_& m) {
               "allocation changes the noise of the result, not its "
               "expectation. The same weights on a uniform trace.");
 
+  // Before AccumConfig, for the same reason as TriangulationConfig.
+  nb::class_<rad::CouplingCutoff>(
+      m, "CouplingCutoff",
+      "Removal of the weakest face couplings: each face ranks its couplings "
+      "by magnitude and gives up the smallest ones against a budget of "
+      "`fraction` times their sum. The space, inactive and lost columns are "
+      "never ranked or removed. Off while `fraction` is 0.")
+      .def(nb::init<>(), "Create the default configuration (off).")
+      .def(
+          "__init__",
+          [](rad::CouplingCutoff* self, double fraction,
+             rad::CutoffLimit limit, rad::CutoffPairRule pair_rule,
+             rad::CutoffRemainder remainder, rad::CutoffStage stage) {
+            new (self) rad::CouplingCutoff{fraction, limit, pair_rule,
+                                           remainder, stage};
+          },
+          "fraction"_a = 0.0, "limit"_a = rad::CutoffLimit::AtMost,
+          "pair_rule"_a = rad::CutoffPairRule::EitherFace,
+          "remainder"_a = rad::CutoffRemainder::Lost,
+          "stage"_a = rad::CutoffStage::BeforeCombining,
+          "Build a cut-off configuration.")
+      .def_rw("fraction", &rad::CouplingCutoff::fraction,
+              "Share of each face's coupling sum that may be removed, in "
+              "[0, 1); 0 turns the cut-off off.")
+      .def_rw("limit", &rad::CouplingCutoff::limit,
+              "Whether the coupling that crosses the budget is kept "
+              "(AtMost) or removed too (AtLeast).")
+      .def_rw("pair_rule", &rad::CouplingCutoff::pair_rule,
+              "AfterCombining: whether one face's mark removes a coupling "
+              "(EitherFace) or both faces must mark it (BothFaces).")
+      .def_rw("remainder", &rad::CouplingCutoff::remainder,
+              "AfterCombining: where the removed value is booked.")
+      .def_rw("stage", &rad::CouplingCutoff::stage,
+              "Whether faces rank their own estimates before the two "
+              "estimates of a pair are combined (BeforeCombining, the "
+              "default) or the combined couplings (AfterCombining). "
+              "cut_couplings() always works after combining.");
+
   nb::class_<rad::AccumConfig>(
       m, "AccumConfig",
       "Accumulator configuration: layout, tile height, readback sparsity "
-      "threshold and triangulation rule.")
+      "threshold, triangulation rule and coupling cut-off.")
       .def(nb::init<>(), "Create the default (Dense) configuration.")
       .def(
           "__init__",
           [](rad::AccumConfig* self, rad::AccumLayout layout,
              std::uint32_t tile_rows, double sparse_threshold,
-             rad::TriangulationConfig triangulation) {
+             rad::TriangulationConfig triangulation,
+             rad::CouplingCutoff cutoff) {
             new (self) rad::AccumConfig{layout, tile_rows, sparse_threshold,
-                                        triangulation};
+                                        triangulation, cutoff};
           },
           "layout"_a = rad::AccumLayout::Dense, "tile_rows"_a = 0,
           "sparse_threshold"_a = 0.0,
           "triangulation"_a = rad::TriangulationConfig{},
+          "cutoff"_a = rad::CouplingCutoff{},
           "Build an accumulator configuration.")
       .def_rw("layout", &rad::AccumConfig::layout, "Dense or Tiled.")
       .def_rw("tile_rows", &rad::AccumConfig::tile_rows,
@@ -704,7 +789,12 @@ inline void register_radiative(nb::module_& m) {
               "statistics are computed BEFORE thresholding, so "
               "closure/conservation accounting stays exact.")
       .def_rw("triangulation", &rad::AccumConfig::triangulation,
-              "Applies to the VF and the exchange accumulator alike.");
+              "Applies to the VF and the exchange accumulator alike.")
+      .def_rw("cutoff", &rad::AccumConfig::cutoff,
+              "Coupling cut-off of the VF and the exchange matrix; off by "
+              "default. It ranks the accumulator's rows, which are faces, "
+              "whatever their node (as ESATAN-TMS does); cut_couplings() on a "
+              "node matrix removes whole node couplings instead.");
 
   // ---- escape-direction tally ---------------------------------------------
   // Before the exchange accumulators: their constructors take an
@@ -813,7 +903,15 @@ inline void register_radiative(nb::module_& m) {
           [](const rad::TraceStats& s) {
             return static_cast<std::int64_t>(s.gpu_time.count());
           },
-          "GPU trace time in nanoseconds.");
+          "GPU trace time in nanoseconds.")
+      .def_ro("cutoff_removed", &rad::TraceStats::cutoff_removed,
+              "Matrix results: what the coupling cut-off took out, 0 while "
+              "it is off. BeforeCombining: the face estimates given up (a "
+              "pair both faces gave up counts twice); AfterCombining: the "
+              "stored couplings removed.")
+      .def_ro("cutoff_removed_total", &rad::TraceStats::cutoff_removed_total,
+              "Matrix results: the sum of what cutoff_removed counts, each "
+              "estimate in its own face's terms.");
 
   nb::class_<rad::VfResult>(
       m, "VfResult",
@@ -1323,6 +1421,34 @@ inline void register_radiative(nb::module_& m) {
               "slot for it — but a large value means the node is not as "
               "isothermal as treating it as one node assumes. Always 0 for the "
               "row/column overload, which has no self-coupling to drop.");
+
+  nb::class_<rad::CutoffSummary>(m, "CutoffSummary",
+                                 "What cut_couplings() took out of a matrix.")
+      .def_ro("removed", &rad::CutoffSummary::removed,
+              "Stored couplings removed.")
+      .def_ro("removed_total", &rad::CutoffSummary::removed_total,
+              "Sum of their values, in the matrix's own unit.");
+
+  m.def(
+      "cut_couplings",
+      [](rad::SparseMatrix matrix, const rad::CouplingCutoff& cutoff,
+         Eigen::Index space_node) {
+        const rad::CutoffSummary summary =
+            rad::cut_couplings(matrix, cutoff, space_node);
+        return std::make_pair(std::move(matrix), summary);
+      },
+      "matrix"_a, "cutoff"_a, "space_node"_a = -1,
+      "Apply the coupling cut-off rule, at the AfterCombining stage whatever "
+      "cutoff.stage says, to an upper-triangular coupling matrix and return "
+      "(cut matrix, CutoffSummary); the argument is not changed. The matrix "
+      "is either a VF or exchange result (rows x rows + "
+      "3, the bucket columns never ranked, the removed value booked in the "
+      "lost or space column) or a square node matrix, such as "
+      "aggregate_matrix() returns, whose `space_node` row (when >= 0) is "
+      "kept and receives the Space remainder. On a node matrix whole node "
+      "couplings go or stay. Raises ValueError for a fraction outside [0, 1), an entry below the "
+      "diagonal, a coupling that is not finite or a space_node that does not "
+      "fit.");
 
   m.def(
       "aggregate_matrix",

@@ -288,6 +288,111 @@ class TestAggregation:
         )
 
 
+class TestCouplingCutoff:
+    """The coupling cut-off on CPU matrices: no GPU involved."""
+
+    # Four faces in the layout of a result: columns 4, 5 and 6 are the space,
+    # inactive and lost buckets. The face sums of the couplings to other
+    # faces are 7, 12.5, 5.5 and 14, so a quarter of each is exact.
+    _FOUR_FACES = (
+        (1.0, 4.0, 1.0, 2.0, 2.0, 0.0, 0.0),
+        (0.0, 0.0, 0.5, 8.0, 0.0, 0.0, 0.25),
+        (0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0),
+        (0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0),
+    )
+
+    def test_defaults_are_off(self):
+        cutoff = rad.CouplingCutoff()
+        assert cutoff.fraction == 0.0
+        assert cutoff.limit == rad.CutoffLimit.AtMost
+        assert cutoff.pair_rule == rad.CutoffPairRule.EitherFace
+        assert cutoff.remainder == rad.CutoffRemainder.Lost
+        assert cutoff.stage == rad.CutoffStage.BeforeCombining
+        assert rad.AccumConfig().cutoff.fraction == 0.0
+
+    def test_cutoff_travels_into_accum_config(self):
+        config = rad.AccumConfig(
+            cutoff=rad.CouplingCutoff(
+                fraction=0.005, pair_rule=rad.CutoffPairRule.BothFaces
+            )
+        )
+        assert config.cutoff.fraction == pytest.approx(0.005)
+        assert config.cutoff.pair_rule == rad.CutoffPairRule.BothFaces
+        config.cutoff = rad.CouplingCutoff(limit=rad.CutoffLimit.AtLeast)
+        assert config.cutoff.limit == rad.CutoffLimit.AtLeast
+
+    def test_default_rule_on_four_faces(self):
+        matrix = _csr(self._FOUR_FACES)
+        cut, summary = rad.cut_couplings(
+            matrix, rad.CouplingCutoff(fraction=0.25)
+        )
+        assert summary.removed == 3
+        assert summary.removed_total == 3.5
+        # The couplings 0-2, 0-3 and 1-2 go; each face books its loss in its
+        # lost column, so every face keeps its total.
+        np.testing.assert_array_equal(
+            _densify(cut),
+            [
+                [1.0, 4.0, 0.0, 0.0, 2.0, 0.0, 3.0],
+                [0.0, 0.0, 0.0, 8.0, 0.0, 0.0, 0.75],
+                [0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 1.5],
+                [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0],
+            ],
+        )
+        # The argument is left as it was.
+        np.testing.assert_array_equal(_densify(matrix), self._FOUR_FACES)
+
+    def test_node_matrix_with_a_space_node(self):
+        # The same couplings between the nodes 0, 1, 3 and 4, with the space
+        # node at row 2: its couplings are kept and take the Space remainder.
+        nodes = _csr(
+            [
+                [1.0, 4.0, 2.0, 1.0, 2.0],
+                [0.0, 0.0, 0.0, 0.5, 8.0],
+                [0.0, 0.0, 0.0, 0.75, 0.0],
+                [0.0, 0.0, 0.0, 0.0, 4.0],
+                [0.0, 0.0, 0.0, 0.0, 0.0],
+            ]
+        )
+        cut, summary = rad.cut_couplings(
+            nodes,
+            rad.CouplingCutoff(
+                fraction=0.25, remainder=rad.CutoffRemainder.Space
+            ),
+            space_node=2,
+        )
+        assert summary.removed == 3
+        np.testing.assert_array_equal(
+            _densify(cut),
+            [
+                [1.0, 4.0, 5.0, 0.0, 0.0],
+                [0.0, 0.0, 0.5, 0.0, 8.0],
+                [0.0, 0.0, 0.0, 2.25, 2.0],
+                [0.0, 0.0, 0.0, 0.0, 4.0],
+                [0.0, 0.0, 0.0, 0.0, 0.0],
+            ],
+        )
+
+    def test_what_cannot_be_applied_is_refused(self):
+        with pytest.raises(ValueError):
+            rad.cut_couplings(
+                _csr(self._FOUR_FACES), rad.CouplingCutoff(fraction=1.0)
+            )
+        with pytest.raises(ValueError):
+            rad.cut_couplings(
+                _csr([[0.0, 1.0], [1.0, 0.0]]),
+                rad.CouplingCutoff(fraction=0.1),
+            )
+        # The Space remainder of a square matrix needs its space node.
+        with pytest.raises(ValueError):
+            rad.cut_couplings(
+                _csr([[0.0, 1.0], [0.0, 0.0]]),
+                rad.CouplingCutoff(
+                    fraction=0.1, remainder=rad.CutoffRemainder.Space
+                ),
+            )
+
+
 class TestGebhart:
     """CPU diffuse-gray services: no GPU involved, so they run everywhere."""
 
@@ -579,6 +684,9 @@ class TestExchangeEndToEnd:
         assert result.band == rad.Band.IR
         assert result.factors.shape == (nf, nf + rad.num_virtual_columns)
         assert result.full_factors is None
+        # The coupling cut-off is off by default.
+        assert result.stats.cutoff_removed == 0
+        assert result.stats.cutoff_removed_total == 0.0
         # The kernel flushes every ray's balance into a column, so the
         # conservation residue is zero by construction, not within noise.
         assert acc.conservation_error() == 0
