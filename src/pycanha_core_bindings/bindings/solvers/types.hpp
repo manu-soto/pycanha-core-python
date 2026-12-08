@@ -2,11 +2,13 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <Eigen/Core>
 #include <nanobind/eigen/dense.h>
 #include <nanobind/nanobind.h>
+#include <nanobind/ndarray.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
@@ -88,22 +90,44 @@ inline void register_steady(nb::module_ &m) {
       .def_prop_ro("derivative_parameter_names",
                    &SteadyState::derivative_parameter_names,
                    "The parameters of the columns of the last jacobian().")
+      // One function for a vector and a matrix of loads: as two overloads
+      // their stubs would differ only in the array metadata, which type
+      // checkers drop, so the second could never be chosen.
       .def(
           "linear_response",
-          [](SteadyState &self, const Eigen::VectorXd &heat) -> Eigen::VectorXd {
-            return self.linear_response(heat).col(0);
+          [](SteadyState &self,
+             const nb::ndarray<const double, nb::device::cpu, nb::c_contig>
+                 &heat) -> nb::object {
+            if (heat.ndim() != 1 && heat.ndim() != 2) {
+              throw nb::value_error(
+                  "linear_response: heat has one entry per diffusive node, "
+                  "or one column per load case");
+            }
+            const auto rows = static_cast<Eigen::Index>(heat.shape(0));
+            const auto cols = heat.ndim() == 2
+                                  ? static_cast<Eigen::Index>(heat.shape(1))
+                                  : Eigen::Index{1};
+            const Eigen::MatrixXd loads =
+                Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
+                                               Eigen::Dynamic, Eigen::RowMajor>>(
+                    heat.data(), rows, cols);
+            Eigen::MatrixXd response = self.linear_response(loads);
+            if (heat.ndim() == 1) {
+              return nb::cast(Eigen::VectorXd(response.col(0)));
+            }
+            return nb::cast(std::move(response));
           },
           "heat"_a, nb::call_guard<LogDrainGuard>(),
+          nb::sig("def linear_response(self, heat: numpy.typing.ArrayLike) -> "
+                  "numpy.typing.NDArray[numpy.float64]"),
           "First-order change of the diffusive temperatures [K] for heat [W] "
           "added to the diffusive nodes, at the temperatures of the last "
-          "solve(): `heat` and the result have one entry per diffusive node, in "
-          "the model's order (a 2-D `heat` gives one column per load case). The "
-          "same factorization as jacobian(), one solve per column. Raises as "
-          "jacobian(), and ValueError for a length other than the number of "
-          "diffusive nodes.")
-      .def("linear_response", &SteadyState::linear_response, "heat"_a,
-           nb::call_guard<LogDrainGuard>(),
-           "One column of temperature changes per column of `heat`.");
+          "solve(): a 1-D `heat` and the result have one entry per diffusive "
+          "node, in the model's order; a 2-D `heat` gives one column of "
+          "temperature changes per column of loads. The same factorization as "
+          "jacobian(), one solve per column. Raises as jacobian(), and "
+          "ValueError for a length other than the number of diffusive nodes or "
+          "an array of more than two dimensions.");
   add_setting_attributes(cls, SolverType::STEADY_STATE);
 }
 

@@ -233,6 +233,16 @@ class TestDerivatives:
         np.testing.assert_allclose(cases[:, 1], -2.5 * response, rtol=1e-12, atol=0)
         with pytest.raises(ValueError):
             solver.linear_response(np.zeros(5))
+        with pytest.raises(ValueError):
+            solver.linear_response(np.zeros((4, 1, 1)))
+        # A Fortran-ordered matrix and a list are taken as well.
+        np.testing.assert_allclose(
+            solver.linear_response(np.asfortranarray(np.column_stack([heat, heat])))[:, 1],
+            response,
+            rtol=1e-12,
+            atol=0,
+        )
+        np.testing.assert_allclose(solver.linear_response(list(heat)), response, rtol=1e-12, atol=0)
 
     def test_needs_a_converged_solve_and_a_parameter(self, basic_tmm):
         model = make_parametric_tmm(basic_tmm)
