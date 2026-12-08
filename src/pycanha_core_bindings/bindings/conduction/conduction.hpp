@@ -89,7 +89,8 @@ inline void register_conduction(nb::module_& m) {
              bool intra_primitive_conductors, bool through_thickness_conductors,
              bool close_full_revolution, double min_conductance,
              cond::BulkTables bulk_tables,
-             cond::ConductivityMean conductivity_mean) {
+             cond::ConductivityMean conductivity_mean,
+             bool cut_face_pair_links) {
             new (self) cond::TmmBuildOptions{
                 .initial_temperature = initial_temperature,
                 .intra_primitive_conductors = intra_primitive_conductors,
@@ -97,13 +98,15 @@ inline void register_conduction(nb::module_& m) {
                 .close_full_revolution = close_full_revolution,
                 .min_conductance = min_conductance,
                 .bulk_tables = bulk_tables,
-                .conductivity_mean = conductivity_mean};
+                .conductivity_mean = conductivity_mean,
+                .cut_face_pair_links = cut_face_pair_links};
           },
           "initial_temperature"_a = 0.0, "intra_primitive_conductors"_a = true,
           "through_thickness_conductors"_a = true,
           "close_full_revolution"_a = true, "min_conductance"_a = 0.0,
           "bulk_tables"_a = cond::BulkTables::FORMULAS,
           "conductivity_mean"_a = cond::ConductivityMean::ARITHMETIC,
+          "cut_face_pair_links"_a = false,
           "Build the option set.")
       .def_rw("initial_temperature", &cond::TmmBuildOptions::initial_temperature,
               "Temperature written to every generated node.")
