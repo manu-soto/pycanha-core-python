@@ -37,6 +37,30 @@ Building
    :special-members: __init__
    :exclude-members: __dict__, __weakref__, __module__
 
+Temperature-dependent bulk properties
+-------------------------------------
+
+A :class:`pycanha_core.gmm.BulkMaterial` may name a conductivity table and a
+specific-heat table of the model's parameters. With
+:attr:`BulkTables.FORMULAS` (the default) the conductances and capacities it
+feeds are written as formulas of the node temperatures, which every solve
+applies; :class:`ConductivityMean` chooses where an in-plane conductance reads
+the conductivity.
+
+.. autoclass:: BulkTables
+   :members:
+
+.. autoclass:: ConductivityMean
+   :members:
+
+.. autoclass:: BulkLaw
+   :members:
+   :exclude-members: __dict__, __weakref__, __module__
+
+.. autoclass:: BulkShares
+   :members:
+   :exclude-members: __dict__, __weakref__, __module__
+
 Network parts
 -------------
 

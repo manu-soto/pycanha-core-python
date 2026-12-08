@@ -45,6 +45,41 @@ namespace cond = ::pycanha::conduction;
 // knows how to fill correctly.
 inline void register_conduction(nb::module_& m) {
   // ---- options ------------------------------------------------------------
+  nb::enum_<cond::BulkTables>(
+      m, "BulkTables",
+      "What the build does with a bulk material that names a conductivity or "
+      "a specific-heat table (gmm.BulkMaterial.conductivity_table, "
+      "specific_heat_table).")
+      .value("FORMULAS", cond::BulkTables::FORMULAS,
+             "The conductances and capacities it feeds follow the "
+             "temperatures: the build writes them as formulas of origin "
+             "conduction_builder, which every solve applies, and gives them "
+             "their values at initial_temperature. An in-plane conductance of "
+             "one sheet between nodes at T1 and T2 is G0 * k at the "
+             "conductivity_mean of T1 and T2, with G0 its conductance per unit "
+             "conductivity; a capacity is the sum over its materials of mass * "
+             "cp(T_node); the conductance through the two sides of a face pair "
+             "is A / (t1 / k1(T1) + t2 / k2(T2)), each side at its own node's "
+             "temperature. The tables must hold their end values outside "
+             "their range (CONSTANT) or throw (THROW), and no value may be "
+             "negative.")
+      .value("NUMBERS", cond::BulkTables::NUMBERS,
+             "The tables are ignored: the material's numbers are written, as "
+             "for a material without tables.");
+
+  nb::enum_<cond::ConductivityMean>(
+      m, "ConductivityMean",
+      "Where an in-plane conductance formula reads the conductivity between "
+      "its two nodes, at T1 and T2.")
+      .value("ARITHMETIC", cond::ConductivityMean::ARITHMETIC,
+             "k((T1 + T2) / 2), at the mean temperature. With linear "
+             "interpolation it equals the integral mean while T1 and T2 lie in "
+             "one segment of the table.")
+      .value("INTEGRAL", cond::ConductivityMean::INTEGRAL,
+             "k(T1, T2), the mean of the table between the two temperatures "
+             "(its integral divided by T1 - T2), which makes a conductor of one "
+             "material exact in steady conduction between its two nodes.");
+
   nb::class_<cond::TmmBuildOptions>(m, "TmmBuildOptions",
                                     "Knobs of the gmm -> tmm conduction build.")
       .def(nb::init<>(), "Create options with the default values.")
@@ -52,15 +87,23 @@ inline void register_conduction(nb::module_& m) {
           "__init__",
           [](cond::TmmBuildOptions* self, double initial_temperature,
              bool intra_primitive_conductors, bool through_thickness_conductors,
-             bool close_full_revolution, double min_conductance) {
+             bool close_full_revolution, double min_conductance,
+             cond::BulkTables bulk_tables,
+             cond::ConductivityMean conductivity_mean) {
             new (self) cond::TmmBuildOptions{
-                initial_temperature, intra_primitive_conductors,
-                through_thickness_conductors, close_full_revolution,
-                min_conductance};
+                .initial_temperature = initial_temperature,
+                .intra_primitive_conductors = intra_primitive_conductors,
+                .through_thickness_conductors = through_thickness_conductors,
+                .close_full_revolution = close_full_revolution,
+                .min_conductance = min_conductance,
+                .bulk_tables = bulk_tables,
+                .conductivity_mean = conductivity_mean};
           },
           "initial_temperature"_a = 0.0, "intra_primitive_conductors"_a = true,
           "through_thickness_conductors"_a = true,
           "close_full_revolution"_a = true, "min_conductance"_a = 0.0,
+          "bulk_tables"_a = cond::BulkTables::FORMULAS,
+          "conductivity_mean"_a = cond::ConductivityMean::ARITHMETIC,
           "Build the option set.")
       .def_rw("initial_temperature", &cond::TmmBuildOptions::initial_temperature,
               "Temperature written to every generated node.")
@@ -77,7 +120,15 @@ inline void register_conduction(nb::module_& m) {
               "face of a primitive that spans a full revolution.")
       .def_rw("min_conductance", &cond::TmmBuildOptions::min_conductance,
               "Generated conductors at or below this value are dropped. The "
-              "default keeps everything except exact zeros.");
+              "default keeps everything except exact zeros. A conductor that "
+              "follows a table is judged by its largest value, with each table "
+              "at its maximum.")
+      .def_rw("bulk_tables", &cond::TmmBuildOptions::bulk_tables,
+              "What a material with a conductivity or specific-heat table "
+              "gives (BulkTables).")
+      .def_rw("conductivity_mean", &cond::TmmBuildOptions::conductivity_mean,
+              "Where an in-plane conductance formula reads the conductivity "
+              "(ConductivityMean).");
 
   // ---- diagnostics --------------------------------------------------------
   nb::enum_<cond::DiagnosticCode>(
@@ -122,7 +173,12 @@ inline void register_conduction(nb::module_& m) {
              "conductance.")
       .value("AxisSingularity", cond::DiagnosticCode::AxisSingularity,
              "A face band reaching the axis of revolution, whose "
-             "around-the-axis conductance uses the near-axis form.");
+             "around-the-axis conductance uses the near-axis form.")
+      .value("TableFormulaSkipped", cond::DiagnosticCode::TableFormulaSkipped,
+             "Conductances or capacities that follow a bulk table but got no "
+             "formula: a user formula on the target, which stays, or a formula "
+             "the collection refused. They keep their value at "
+             "initial_temperature.");
 
   m.def(
       "diagnostic_code_name",
@@ -164,6 +220,11 @@ inline void register_conduction(nb::module_& m) {
               "Face pairs cut away completely.")
       .def_ro("links_removed", &cond::TmmBuildReport::links_removed,
               "In-plane links dropped because they touch a cut face pair.")
+      .def_ro("conductance_formulas", &cond::TmmBuildReport::conductance_formulas,
+              "Formulas written for the conductances that follow a bulk table "
+              "(BulkTables.FORMULAS).")
+      .def_ro("capacity_formulas", &cond::TmmBuildReport::capacity_formulas,
+              "Formulas written for the capacities that follow a bulk table.")
       .def_ro("diagnostics", &cond::TmmBuildReport::diagnostics,
               "List of BuildDiagnostic entries.")
       .def("__repr__", [](const cond::TmmBuildReport& r) {
@@ -191,6 +252,66 @@ inline void register_conduction(nb::module_& m) {
 
   // ---- network parts ------------------------------------------------------
   using pycanha::bindings::tmm::view_of;
+  nb::class_<cond::BulkLaw> bulk_law(
+      m, "BulkLaw",
+      "How a share of a conductance or of a capacity follows the temperature: "
+      "the share is its weight times the law at the temperatures of its "
+      "nodes. Only a material that names a table, built with "
+      "BulkTables.FORMULAS, gives laws. Read-only.");
+  nb::enum_<cond::BulkLaw::Kind>(bulk_law, "Kind", "The form of a BulkLaw.")
+      .value("CONSTANT", cond::BulkLaw::Kind::CONSTANT,
+             "1: the share does not follow the temperature.")
+      .value("CONDUCTIVITY", cond::BulkLaw::Kind::CONDUCTIVITY,
+             "k(T) of one side's sheet, the conductivity table tables[0]; the "
+             "weight is the in-plane conductance per unit conductivity [m].")
+      .value("THROUGH", cond::BulkLaw::Kind::THROUGH,
+             "1 / (t1 / k1(T1) + t2 / k2(T2)) through the two sides, layer i "
+             "with its conductivity table tables[i] at the temperature of the "
+             "coupling's node i (the lower node number first) or, when "
+             "tables[i] is empty, its number conductivity[i]; the weight is "
+             "the area [m^2].")
+      .value("SPECIFIC_HEAT", cond::BulkLaw::Kind::SPECIFIC_HEAT,
+             "cp(T), the specific-heat table tables[0]; the weight is the "
+             "mass [kg].");
+  bulk_law
+      .def_ro("kind", &cond::BulkLaw::kind, "The law's Kind.")
+      .def_prop_ro(
+          "tables",
+          [](const cond::BulkLaw& self) {
+            return std::pair<std::string, std::string>{self.tables[0], self.tables[1]};
+          },
+          "The names of the tables the law reads (\"\" where it reads none).")
+      .def_prop_ro(
+          "thickness",
+          [](const cond::BulkLaw& self) {
+            return std::pair<double, double>{self.thickness[0], self.thickness[1]};
+          },
+          "THROUGH: each layer's thickness [m].")
+      .def_prop_ro(
+          "conductivity",
+          [](const cond::BulkLaw& self) {
+            return std::pair<double, double>{self.conductivity[0], self.conductivity[1]};
+          },
+          "THROUGH: the conductivity [W/(m K)] of a layer without a table "
+          "(zero for a layer with one).");
+
+  nb::class_<cond::BulkShares>(
+      m, "BulkShares",
+      "Shares of conductances or capacities: the coupling entry or the node "
+      "position each belongs to, its law (a position in NetworkPart.laws) and "
+      "its weight. Sorted by target, then law, with one share per (target, "
+      "law). The arrays are read-only views.")
+      .def_prop_ro("target", [](cond::BulkShares& self) {
+        return view_of(self.target, nb::find(self)); },
+        "The coupling entry (conductances) or node position (capacities).")
+      .def_prop_ro("law", [](cond::BulkShares& self) {
+        return view_of(self.law, nb::find(self)); },
+        "The law of each share, a position in NetworkPart.laws.")
+      .def_prop_ro("weight", [](cond::BulkShares& self) {
+        return view_of(self.weight, nb::find(self)); },
+        "The weight of each share (see BulkLaw.Kind for its unit).")
+      .def("__len__", &cond::BulkShares::size);
+
   nb::class_<cond::NetworkPart>(
       m, "NetworkPart",
       "One geometry item's contribution to the conduction network, built from "
@@ -253,6 +374,28 @@ inline void register_conduction(nb::module_& m) {
         return pycanha::bindings::tmm::to_numpy(std::move(nodes)); },
         nb::rv_policy::move,
         "Second node number of each coupling (a new array).")
+      .def_ro("laws", &cond::NetworkPart::laws,
+              "The laws of the shares (BulkLaw), laws[0] the CONSTANT one; "
+              "empty when nothing of the item follows a table.")
+      .def_prop_ro(
+          "conductance_shares",
+          [](cond::NetworkPart& self) -> cond::BulkShares& {
+            return self.conductance_shares;
+          },
+          nb::rv_policy::reference_internal,
+          "Every share of each conductance (by coupling entry) that follows "
+          "a table, its constant shares under the CONSTANT law (BulkShares). "
+          "For these, `conductance` holds the sum of the CONSTANT shares "
+          "alone until the commit writes their values at "
+          "initial_temperature.")
+      .def_prop_ro(
+          "capacity_shares",
+          [](cond::NetworkPart& self) -> cond::BulkShares& {
+            return self.capacity_shares;
+          },
+          nb::rv_policy::reference_internal,
+          "The same for the capacities (by node position) and "
+          "`thermal_capacity`.")
       .def_ro("report", &cond::NetworkPart::report,
               "This item's share of the build report.")
       .def("__repr__", [](const cond::NetworkPart& part) {
@@ -325,7 +468,9 @@ inline void register_conduction(nb::module_& m) {
       .def_ro("side", &cond::FacePairLink::side,
               "1 or 2: which of the two sheets this conductor belongs to. The "
               "link always joins the SAME side of both faces.")
-      .def_ro("conductance", &cond::FacePairLink::conductance, "W/K.")
+      .def_ro("conductance", &cond::FacePairLink::conductance,
+              "W/K; per unit conductivity, W/K per W/(m K), for a sheet whose "
+              "conductivity follows a table (BulkTables.FORMULAS).")
       .def("__repr__", [](const cond::FacePairLink& link) {
         return "<FacePairLink " + std::to_string(link.face_pair_a) + "-" +
                std::to_string(link.face_pair_b) +
@@ -337,7 +482,10 @@ inline void register_conduction(nb::module_& m) {
         "In-plane conductors of one item's face-pair grid: pure geometry and "
         "material, no model and no node numbers. A side contributes only when "
         "it is conductively active and carries both a bulk material with "
-        "non-zero conductivity and a non-zero thickness.");
+        "non-zero conductivity and a non-zero thickness; with "
+        "options.bulk_tables = BulkTables.FORMULAS, a material that names a "
+        "conductivity table gives its links per unit conductivity [m], "
+        "whatever its number, and the build multiplies them by the table.");
 
   m.def(
       "for_each_intra_primitive_link",

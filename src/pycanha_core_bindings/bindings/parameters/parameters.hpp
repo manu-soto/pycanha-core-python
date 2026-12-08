@@ -233,7 +233,13 @@ inline void register_parameters(nb::module_ &m) {
       .def("slope", &Table::slope, "argument"_a,
            "The slope at argument: the segment slope for linear "
            "interpolation, zero for the stepped methods and for constant "
-           "extrapolation.");
+           "extrapolation.")
+      .def("mean", &Table::mean, "from_"_a, "to"_a,
+           "The mean of the table between two arguments, its integral over "
+           "them divided by their difference, in either order (the value at "
+           "from_ when they are equal), without recording a query outside "
+           "the range. Outside the range it integrates what evaluate() "
+           "gives. Formulas call it as name(from, to).");
 
   nb::class_<Parameters>(
       m, "Parameters",

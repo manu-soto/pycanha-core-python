@@ -46,7 +46,20 @@ inline void BulkMaterial_b(nb::module_& m) {
                    "Thermal conductivity [W/(m.K)].")
       .def_prop_rw("specific_heat", &BulkMaterial::get_specific_heat,
                    &BulkMaterial::set_specific_heat,
-                   "Specific heat [J/(kg.K)].");
+                   "Specific heat [J/(kg.K)].")
+      .def_prop_rw("conductivity_table", &BulkMaterial::conductivity_table,
+                   &BulkMaterial::set_conductivity_table,
+                   "The table of the model's Parameters that gives the "
+                   "conductivity [W/(m.K)] against the temperature [K], or "
+                   "\"\" for none. The conduction build reads it (see "
+                   "conduction.TmmBuildOptions.bulk_tables); conductivity "
+                   "stays the number every other user reads.")
+      .def_prop_rw("specific_heat_table", &BulkMaterial::specific_heat_table,
+                   &BulkMaterial::set_specific_heat_table,
+                   "The table of the model's Parameters that gives the "
+                   "specific heat [J/(kg.K)] against the temperature [K], or "
+                   "\"\" for none. The conduction build reads it, as "
+                   "conductivity_table; the density stays a number.");
 }
 
 inline void OpticalMaterial_b(nb::module_& m) {
