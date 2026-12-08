@@ -193,6 +193,22 @@ inline void register_periodic(nb::module_ &m) {
               "A period whose change grows by more than this factor over the "
               "previous one is followed by a plain one and the acceleration "
               "starts again.")
+      .def_rw("settling_time_step", &PeriodicSettings::settling_time_step,
+              "Time step of the settling periods run before the reported ones [s], "
+              "larger than the transient's; 0: the transient's. Settling periods "
+              "run when it or mass_scaling is set.")
+      .def_rw("mass_scaling", &PeriodicSettings::mass_scaling,
+              "After the first settling period, the capacities of the nodes that "
+              "carry the slow modes are divided by this until the settling ends; "
+              "1: none.")
+      .def_rw("slow_multiplier", &PeriodicSettings::slow_multiplier,
+              "A mode is slow when plain repetition leaves more than this share of "
+              "it after one period.")
+      .def_rw("settling_tolerance", &PeriodicSettings::settling_tolerance,
+              "Settling stops at a settling period that meets the acceptance tests "
+              "with this tolerance [K]...")
+      .def_rw("max_settling_periods", &PeriodicSettings::max_settling_periods,
+              "... or after this many settling periods.")
       .def("__eq__",
            [](const PeriodicSettings &self, nb::handle other) {
              // Any object may be compared (the stub must match
@@ -204,10 +220,15 @@ inline void register_periodic(nb::module_ &m) {
       .def("__repr__", [](const PeriodicSettings &self) {
         return std::format("PeriodicSettings(method={}, max_periods={}, tolerance={}, "
                            "anderson_depth={}, plain_periods={}, max_correction={}, "
-                           "growth_limit={})",
+                           "growth_limit={}, settling_time_step={}, mass_scaling={}, "
+                           "slow_multiplier={}, settling_tolerance={}, "
+                           "max_settling_periods={})",
                            pycanha::solvers::transient::to_string(self.method),
                            self.max_periods, self.tolerance, self.anderson_depth,
-                           self.plain_periods, self.max_correction, self.growth_limit);
+                           self.plain_periods, self.max_correction, self.growth_limit,
+                           self.settling_time_step, self.mass_scaling,
+                           self.slow_multiplier, self.settling_tolerance,
+                           self.max_settling_periods);
       });
 
   nb::class_<PeriodicReport>(m, "PeriodicReport",
@@ -217,7 +238,19 @@ inline void register_periodic(nb::module_ &m) {
               "max_periods ran out, FAILED when solve() stopped on an error.")
       .def_ro("method", &PeriodicReport::method, "The method used.")
       .def_ro("periods", &PeriodicReport::periods,
-              "Periods run, the reported one included.")
+              "Periods run, settling periods and the reported one included.")
+      .def_ro("settling_periods", &PeriodicReport::settling_periods,
+              "The first settling_periods of them were settling periods.")
+      .def_ro("equivalent_periods", &PeriodicReport::equivalent_periods,
+              "The periods' time steps over those of a reported period: what the "
+              "solve cost in periods at the transient's time step.")
+      .def_ro("slow_multipliers", &PeriodicReport::slow_multipliers,
+              "With mass_scaling: the multipliers of the slow modes found.")
+      .def_ro("scaled_nodes", &PeriodicReport::scaled_nodes,
+              "With mass_scaling: the nodes whose capacities were scaled during "
+              "settling.")
+      .def_ro("settling_time", &PeriodicReport::settling_time,
+              "Wall time of the settling periods [s].")
       .def_ro("accelerated_periods", &PeriodicReport::accelerated_periods,
               "Periods started from an accelerated state.")
       .def_ro("restarts", &PeriodicReport::restarts,

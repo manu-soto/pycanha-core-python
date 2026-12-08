@@ -180,3 +180,30 @@ def test_free_thermostat_is_not_converged():
         for c, p, lc in zip(report.changes, report.predicted_errors, report.load_changes)
     )
     assert not math.isnan(report.change)
+
+
+def test_settling_on_coarse_periods_and_scaled_capacities(reference):
+    model = build_orbit_model(tmm.ThermalMathematicalModel("settling"))
+    solver = transient.PeriodicState(model)
+    configure(solver, tolerance=1e-6, max_periods=60, settling_time_step=300.0, mass_scaling=10.0)
+    assert "settling_time_step=300" in repr(solver.periodic)
+    solver.initialize()
+    solver.solve()
+    report = solver.periodic_report
+    assert report.converged, str(report)
+    assert report.settling_periods >= 1
+    assert report.scaled_nodes > 0
+    assert report.slow_multipliers
+    assert report.equivalent_periods < report.periods
+    assert report.to_dict()["settling_periods"] == report.settling_periods
+    assert np.abs(diffusive(model) - reference).max() < 1e-5
+    capacities = [model.nodes.get_node_from_node_num(n).capacity for n in CHAIN]
+    assert capacities == [4000.0, 4000.0, 4000.0]
+
+
+def test_settling_options_out_of_range_raise():
+    solver = transient.PeriodicState(build_orbit_model(tmm.ThermalMathematicalModel("s")))
+    options = transient.PeriodicSettings()
+    options.mass_scaling = 0.5
+    with pytest.raises(ValueError):
+        solver.periodic = options
