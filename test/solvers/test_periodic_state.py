@@ -99,7 +99,12 @@ def test_names_and_defaults():
     assert options.tolerance == pytest.approx(1e-3)
     assert options == transient.PeriodicSettings()
     assert "NEWTON_PICARD" in repr(options)
-    assert {m.name for m in transient.PeriodicMethod} == {"PICARD", "ANDERSON", "NEWTON_PICARD"}
+    assert {m.name for m in transient.PeriodicMethod} == {
+        "PICARD",
+        "ANDERSON",
+        "NEWTON_PICARD",
+        "NEWTON_PICARD_ANDERSON",
+    }
 
 
 def test_registry_holds_one_periodic_state():
@@ -121,16 +126,17 @@ def test_options_out_of_range_raise():
 
 
 @pytest.mark.parametrize(
-    ("method", "depth"),
+    "method",
     [
-        (transient.PeriodicMethod.NEWTON_PICARD, 5),
-        (transient.PeriodicMethod.ANDERSON, 5),
+        transient.PeriodicMethod.NEWTON_PICARD,
+        transient.PeriodicMethod.NEWTON_PICARD_ANDERSON,
+        transient.PeriodicMethod.ANDERSON,
     ],
 )
-def test_reaches_the_state_of_plain_repetition(reference, method, depth):
+def test_reaches_the_state_of_plain_repetition(reference, method):
     model = build_orbit_model(tmm.ThermalMathematicalModel("orbit"))
     solver = transient.PeriodicState(model)
-    configure(solver, method=method, anderson_depth=depth, tolerance=1e-6, max_periods=60)
+    configure(solver, method=method, tolerance=1e-6, max_periods=60)
     solver.initialize()
     solver.solve()
     report = solver.periodic_report

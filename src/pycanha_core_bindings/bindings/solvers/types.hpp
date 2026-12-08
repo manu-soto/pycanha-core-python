@@ -161,7 +161,10 @@ inline void register_periodic(nb::module_ &m) {
              "Anderson acceleration of the repetition.")
       .value("NEWTON_PICARD", PeriodicMethod::NEWTON_PICARD,
              "A Newton step on the change over the last period with the "
-             "linearised network, optionally followed by Anderson acceleration.");
+             "linearised network. The default.")
+      .value("NEWTON_PICARD_ANDERSON", PeriodicMethod::NEWTON_PICARD_ANDERSON,
+             "The Newton-Picard step followed by Anderson acceleration: for "
+             "models whose controllers make the Newton step alone oscillate.");
   method.def("__str__", [](PeriodicMethod value) {
     return std::string(pycanha::solvers::transient::to_string(value));
   });
@@ -179,8 +182,8 @@ inline void register_periodic(nb::module_ &m) {
               "start by at most this, and the estimated distance to the periodic "
               "state is at most this [K].")
       .def_rw("anderson_depth", &PeriodicSettings::anderson_depth,
-              "Earlier periods Anderson acceleration combines; 0 turns it off with "
-              "NEWTON_PICARD. ANDERSON needs at least 1.")
+              "Earlier periods Anderson acceleration combines (ANDERSON and "
+              "NEWTON_PICARD_ANDERSON), at least 1.")
       .def_rw("plain_periods", &PeriodicSettings::plain_periods,
               "Periods repeated plainly before the acceleration starts.")
       .def_rw("max_correction", &PeriodicSettings::max_correction,
