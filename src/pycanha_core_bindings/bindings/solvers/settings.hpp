@@ -332,6 +332,7 @@ inline void register_settings_class(nb::module_ &m) {
           [](Settings *self, std::optional<SolverType> solver_type,
              std::optional<double> tolerance, std::optional<int> max_iterations,
              std::optional<IterationMethod> iteration_method,
+             std::optional<int> formula_iterations,
              std::optional<double> relaxation,
              std::optional<RelaxationMode> relaxation_mode,
              std::optional<Storage> storage, std::optional<Backend> backend,
@@ -352,6 +353,7 @@ inline void register_settings_class(nb::module_ &m) {
             settings->tolerance = tolerance;
             settings->max_iterations = max_iterations;
             settings->iteration_method = iteration_method;
+            settings->formula_iterations = formula_iterations;
             settings->relaxation = relaxation;
             settings->relaxation_mode = relaxation_mode;
             settings->storage = storage;
@@ -381,6 +383,7 @@ inline void register_settings_class(nb::module_ &m) {
           },
           nb::kw_only(), "solver_type"_a = nb::none(), "tolerance"_a = nb::none(),
           "max_iterations"_a = nb::none(), "iteration_method"_a = nb::none(),
+          "formula_iterations"_a = nb::none(),
           "relaxation"_a = nb::none(),
           "relaxation_mode"_a = nb::none(), "storage"_a = nb::none(),
           "backend"_a = nb::none(), "factorization"_a = nb::none(),
@@ -401,6 +404,8 @@ inline void register_settings_class(nb::module_ &m) {
       .def_rw("max_iterations", &Settings::max_iterations, setting_doc("max_iterations"))
       .def_rw("iteration_method", &Settings::iteration_method,
               setting_doc("iteration_method"))
+      .def_rw("formula_iterations", &Settings::formula_iterations,
+              setting_doc("formula_iterations"))
       .def_rw("relaxation", &Settings::relaxation, setting_doc("relaxation"))
       .def_rw("relaxation_mode", &Settings::relaxation_mode, setting_doc("relaxation_mode"))
       .def_rw("storage", &Settings::storage, setting_doc("storage"))
@@ -552,6 +557,8 @@ inline void register_resolution(nb::module_ &m) {
               setting_doc("max_iterations"))
       .def_ro("iteration_method", &ResolvedSettings::iteration_method,
               setting_doc("iteration_method"))
+      .def_ro("formula_iterations", &ResolvedSettings::formula_iterations,
+              setting_doc("formula_iterations"))
       .def_ro("relaxation", &ResolvedSettings::relaxation, setting_doc("relaxation"))
       .def_ro("relaxation_mode", &ResolvedSettings::relaxation_mode,
               setting_doc("relaxation_mode"))

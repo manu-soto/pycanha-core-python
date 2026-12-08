@@ -229,3 +229,15 @@ class TestEsatanIteration:
         assert solvers.Settings(iteration_method=solvers.IterationMethod.ESATAN).to_dict() == {
             "iteration_method": "ESATAN"
         }
+
+    def test_formula_iterations(self, basic_tmm):
+        assert solvers.Settings(formula_iterations=2).to_dict() == {"formula_iterations": 2}
+        with pytest.raises(ValueError):
+            solvers.Settings().set("formula_iterations", -1)
+        solver = run(
+            basic_tmm, iteration_method=solvers.IterationMethod.ESATAN, formula_iterations=2
+        )
+        assert solver.formula_iterations == 2
+        assert solver.converged
+        # Without formulas in the model, the same steps.
+        np.testing.assert_allclose(temperature_series(solver).values, EXPECTED_TEMPERATURES, atol=1e-4)
