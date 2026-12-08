@@ -450,8 +450,9 @@ inline void register_radiative(nb::module_& m) {
       .def_rw("emissivity_ir_tables", &rad::MaterialTable::emissivity_ir_tables,
               "Per row of `properties`: the table of the model's Parameters "
               "that gives the IR emissivity against temperature, or \"\"; "
-              "empty, or one entry per row. A trace reads the numbers; only "
-              "RadiativeRetracer reads the tables.")
+              "empty, or one entry per row. A trace reads the numbers; "
+              "RadiativeRetracer and materials_at_temperatures read the "
+              "tables.")
       .def_rw("absorptivity_solar_tables",
               &rad::MaterialTable::absorptivity_solar_tables,
               "Per row of `properties`: the table of the model's Parameters "
