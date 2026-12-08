@@ -68,6 +68,41 @@ Solver types
    :show-inheritance:
    :exclude-members: __dict__, __weakref__, __module__
 
+Periodic state
+--------------
+
+:class:`~transient.PeriodicState` repeats a Crank-Nicolson transient over one
+period of the loads (an orbit: ``end_time - start_time``) until it ends where
+it started, accelerating the repetition (:class:`~transient.PeriodicMethod`).
+
+.. code-block:: python
+
+   ps = tm.solvers.transient.periodic_state
+   ps.set_simulation_time(0.0, 5926.0, 10.0, 60.0)  # one orbit
+   options = solvers.transient.PeriodicSettings()
+   options.tolerance = 1e-3  # [K]
+   ps.periodic = options
+   ps.initialize()
+   ps.solve()
+   print(ps.periodic_report)  # the change and estimated error of each period
+
+.. autoclass:: pycanha_core.solvers.transient.PeriodicState
+   :members:
+   :special-members: __init__
+   :show-inheritance:
+   :exclude-members: __dict__, __weakref__, __module__
+
+.. autoclass:: pycanha_core.solvers.transient.PeriodicSettings
+   :members:
+   :exclude-members: __dict__, __weakref__, __module__
+
+.. autoclass:: pycanha_core.solvers.transient.PeriodicMethod
+   :members:
+
+.. autoclass:: pycanha_core.solvers.transient.PeriodicReport
+   :members:
+   :exclude-members: __dict__, __weakref__, __module__
+
 Solver base
 -----------
 
