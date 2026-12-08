@@ -118,7 +118,8 @@ inline void register_steady(nb::module_ &m) {
             return nb::cast(std::move(response));
           },
           "heat"_a, nb::call_guard<LogDrainGuard>(),
-          nb::sig("def linear_response(self, heat: numpy.typing.ArrayLike) -> "
+          nb::sig("def linear_response(self, heat: "
+                  "numpy.typing.NDArray[numpy.float64]) -> "
                   "numpy.typing.NDArray[numpy.float64]"),
           "First-order change of the diffusive temperatures [K] for heat [W] "
           "added to the diffusive nodes, at the temperatures of the last "
