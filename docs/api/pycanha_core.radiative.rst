@@ -197,3 +197,21 @@ Aggregation services (CPU)
 .. autofunction:: aggregate_nodes
 .. autofunction:: aggregate_matrix
 .. autofunction:: aggregate_flux
+
+Distant sphere fold (CPU)
+-------------------------
+
+The loads a distant sphere (a planet) sends at many positions, from direction
+maps of the spacecraft: the covered share of every cell of the maps' grid, and
+the sphere's lit share seen through it, at every position.
+
+.. autoclass:: DirectionSamples
+   :members:
+   :special-members: __init__
+   :exclude-members: __dict__, __weakref__, __module__
+
+.. autoclass:: SphereFold
+   :members:
+   :exclude-members: __dict__, __weakref__, __module__
+
+.. autofunction:: fold_distant_sphere

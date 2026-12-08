@@ -70,6 +70,86 @@ inline std::shared_ptr<pycanha::ThermalMathematicalModel> shared_model(
   return model;
 }
 
+// The fold of direction maps with a distant sphere (a CPU service).
+inline void register_sphere_fold(nb::module_& m) {
+  using Points = Eigen::Matrix<double, Eigen::Dynamic, 3, Eigen::RowMajor>;
+  nb::class_<rad::DirectionSamples>(
+      m, "DirectionSamples",
+      "Directions that sample the cells of a direction grid: the samples of a "
+      "cell are consecutive and cells come in ascending order.")
+      .def(
+          "__init__",
+          [](rad::DirectionSamples* self, Points directions,
+             Eigen::VectorXd share, Eigen::VectorXd radius,
+             Eigen::VectorXi cell) {
+            new (self) rad::DirectionSamples{std::move(directions),
+                                             std::move(share),
+                                             std::move(radius), std::move(cell)};
+          },
+          "directions"_a, "share"_a, "radius"_a, "cell"_a,
+          "Build from the (S, 3) unit directions, each sample's share of its "
+          "cell's solid angle (a cell's shares add up to 1), the angular "
+          "radius [rad] of a cap of each sample's solid angle and each "
+          "sample's cell (a column of the maps, non-decreasing).")
+      .def_rw("directions", &rad::DirectionSamples::directions,
+              "(S, 3) unit directions, scene frame.")
+      .def_rw("share", &rad::DirectionSamples::share,
+              "(S,) each sample's share of its cell's solid angle.")
+      .def_rw("radius", &rad::DirectionSamples::radius,
+              "(S,) angular radius [rad] of a cap of the sample's solid "
+              "angle.")
+      .def_rw("cell", &rad::DirectionSamples::cell,
+              "(S,) the cell of each sample, non-decreasing.");
+
+  nb::class_<rad::SphereFold>(
+      m, "SphereFold",
+      "Loads of a distant sphere per position (rows) and map row (columns); "
+      "empty for a map that was not given.")
+      .def_prop_ro(
+          "emitted",
+          [](const rad::SphereFold& r)
+              -> Eigen::Ref<const rad::SphereFold::Matrix> {
+            return r.emitted;
+          },
+          nb::rv_policy::reference_internal,
+          "map times each cell's covered share: the load of a uniform "
+          "diffuse emitter of unit radiosity.")
+      .def_prop_ro(
+          "reflected",
+          [](const rad::SphereFold& r)
+              -> Eigen::Ref<const rad::SphereFold::Matrix> {
+            return r.reflected;
+          },
+          nb::rv_policy::reference_internal,
+          "The same with each sample weighted by max(0, n . sun), n the "
+          "sphere's outward normal at the point seen: the load of a diffuse "
+          "reflector of unit albedo under unit irradiance.");
+
+  m.def(
+      "fold_distant_sphere",
+      [](const rad::DirectionSamples& samples, const Points& centres,
+         const Points& sun, double radius,
+         const std::optional<rad::SparseMatrix>& emitted_map,
+         const std::optional<rad::SparseMatrix>& reflected_map) {
+        return rad::fold_distant_sphere(samples, centres, sun, radius,
+                                        emitted_map, reflected_map);
+      },
+      "samples"_a, "centres"_a, "sun"_a, "radius"_a,
+      "emitted_map"_a = nb::none(), "reflected_map"_a = nb::none(),
+      nb::call_guard<nb::gil_scoped_release>(),
+      "Fold direction maps (one column per cell) with a sphere of `radius` "
+      "[m] whose centre, seen from the spacecraft, is centres[p] (P, 3) and "
+      "which is lit from the unit direction sun[p]. Each sample stands for a "
+      "cap of its solid angle; the share of it the sphere's disc covers is "
+      "exact, and the point seen is where the sample meets the sphere (or "
+      "the limb point nearest to a sample that passes by). Positions with "
+      "the same centre share the geometry; positions are folded in parallel "
+      "and the result does not depend on the threads. ValueError for "
+      "inconsistent sizes, cells out of order or beyond the maps' columns, "
+      "a negative share or radius, or a radius not positive. Releases the "
+      "GIL.");
+}
+
 // The radiative couplings that follow temperature-dependent IR emissivities
 // during a solve (Solver.set_retracer). Registered after the settings types
 // its constructor takes.
@@ -1289,6 +1369,7 @@ inline void register_radiative(nb::module_& m) {
       "Face->node flux reduction: W per node from W/m^2 per face.");
 
   register_optical_tables(m);
+  register_sphere_fold(m);
   register_retracer(m);
 }
 
