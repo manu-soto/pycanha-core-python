@@ -90,7 +90,7 @@ inline void register_conduction(nb::module_& m) {
              bool close_full_revolution, double min_conductance,
              cond::BulkTables bulk_tables,
              cond::ConductivityMean conductivity_mean,
-             bool cut_face_pair_links) {
+             bool cut_face_pair_links, std::size_t cut_area_samples) {
             new (self) cond::TmmBuildOptions{
                 .initial_temperature = initial_temperature,
                 .intra_primitive_conductors = intra_primitive_conductors,
@@ -99,14 +99,15 @@ inline void register_conduction(nb::module_& m) {
                 .min_conductance = min_conductance,
                 .bulk_tables = bulk_tables,
                 .conductivity_mean = conductivity_mean,
-                .cut_face_pair_links = cut_face_pair_links};
+                .cut_face_pair_links = cut_face_pair_links,
+                .cut_area_samples = cut_area_samples};
           },
           "initial_temperature"_a = 0.0, "intra_primitive_conductors"_a = true,
           "through_thickness_conductors"_a = true,
           "close_full_revolution"_a = true, "min_conductance"_a = 0.0,
           "bulk_tables"_a = cond::BulkTables::FORMULAS,
           "conductivity_mean"_a = cond::ConductivityMean::ARITHMETIC,
-          "cut_face_pair_links"_a = false,
+          "cut_face_pair_links"_a = false, "cut_area_samples"_a = 0,
           "Build the option set.")
       .def_rw("initial_temperature", &cond::TmmBuildOptions::initial_temperature,
               "Temperature written to every generated node.")
@@ -140,7 +141,16 @@ inline void register_conduction(nb::module_& m) {
               "they are removed. Either way a face pair cut away completely has "
               "none. Applies to build_tmm_from_gmm, which has the cut "
               "triangulation; build_network_part, given fractions and "
-              "centroids alone, removes them.");
+              "centroids alone, removes them.")
+      .def_rw("cut_area_samples", &cond::TmmBuildOptions::cut_area_samples,
+              "How the area of a face pair that a cut leaves in part is "
+              "measured. 0 (the default): from the cut triangulation. N > 0: "
+              "its whole area times the share of an N x N grid of points over "
+              "its parameter square that the cuts keep, each cutter taken as "
+              "its exact solid; a parity setting, not a more accurate one (the "
+              "sampled measure of cut cells of ESATAN-TMS, which takes 128). "
+              "Capacities follow it, and assign_node_areas given these "
+              "options.");
 
   // ---- diagnostics --------------------------------------------------------
   nb::enum_<cond::DiagnosticCode>(
@@ -465,12 +475,19 @@ inline void register_conduction(nb::module_& m) {
       "interleave are appended as they are; others are merged first. Raises "
       "ValueError when the tmm already holds nodes or conductive couplings.");
 
-  m.def("assign_node_areas", &cond::assign_node_areas, "model"_a,
-        nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(),
-        "Set the node area `a` from the model's triangulation: the area of "
-        "every triangulated face on an active side, summed per node. This "
-        "triangulates the gmm; build_tmm_from_gmm never sets `a`. Returns a "
-        "BulkReport.");
+  m.def(
+      "assign_node_areas",
+      [](pycanha::ThermalModel& model, const cond::TmmBuildOptions& options) {
+        return cond::assign_node_areas(model, options);
+      },
+      "model"_a, "options"_a = cond::TmmBuildOptions{},
+      nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(),
+      "Set the node area `a` from the model's triangulation: the area of "
+      "every triangulated face on an active side, summed per node. This "
+      "triangulates the gmm; build_tmm_from_gmm never sets `a`. With "
+      "options.cut_area_samples, a face pair that a cut leaves in part is "
+      "measured on that sample grid, as the build's capacities are. Returns "
+      "a BulkReport.");
 
   // ---- link-level services ------------------------------------------------
   nb::class_<cond::FacePairLink>(
