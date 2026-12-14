@@ -685,8 +685,9 @@ inline void register_radiative(nb::module_& m) {
               "Solar ray origin: SolarSource.FaceSamples (default) or "
               "SolarSource.SunPlane (rays_per_face is then the total).")
       .def_rw("robust_offset", &rad::TraceSettings::robust_offset,
-              "Rays leave surfaces by a few float ULPs of the point (about "
-              "15 um at 1 m) instead of 1e-4 of the scene diagonal.");
+              "Rays leave surfaces by the ULP offset of Waechter & Binder "
+              "(15 to 30 um near 1 m) instead of the default push of 16 "
+              "float steps of the largest coordinate (about 2 um near 1 m).");
 
   // Before AccumConfig: it appears there as a default argument value, and
   // nanobind converts a default to Python when the signature is defined rather
