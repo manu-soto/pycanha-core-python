@@ -432,9 +432,9 @@ inline void register_radiative(nb::module_& m) {
              "covering the parts: rays go only where the sun reaches.")
       .value("SunGrid", rad::SolarSource::SunGrid,
              "The same plane cut into at least rays_per_face square cells, "
-             "one ray per cell (the centre for seed 0, one point drawn from "
-             "any other seed for every cell): the direct light is the same "
-             "on every run. The sampler does not apply.");
+             "one ray per cell at a point drawn for that cell (stratified; "
+             "the same rays for the same seed). The sampler does not "
+             "apply.");
 
   nb::enum_<rad::SolarDiffuse>(
       m, "SolarDiffuse",
