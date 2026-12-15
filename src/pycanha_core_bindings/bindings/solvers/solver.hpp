@@ -161,6 +161,10 @@ void add_setting_attributes(Cls &cls, pycanha::solvers::SolverType type) {
   add_setting_attribute<&Settings::start_time>(cls, "start_time", type);
   add_setting_attribute<&Settings::end_time>(cls, "end_time", type);
   add_setting_attribute<&Settings::time_step>(cls, "time_step", type);
+  add_setting_attribute<&Settings::time_step_mode>(cls, "time_step_mode", type);
+  add_setting_attribute<&Settings::step_tolerance>(cls, "step_tolerance", type);
+  add_setting_attribute<&Settings::min_time_step>(cls, "min_time_step", type);
+  add_setting_attribute<&Settings::max_time_step>(cls, "max_time_step", type);
   add_setting_attribute<&Settings::output_interval>(cls, "output_interval", type);
   add_setting_attribute<&Settings::output_attributes>(cls, "output_attributes", type);
   add_setting_attribute<&Settings::output_name>(cls, "output_name", type);

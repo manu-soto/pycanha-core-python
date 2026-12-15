@@ -82,6 +82,22 @@ inline void register_report(nb::module_ &m) {
   report.def_ro("solver", &SolverReport::solver, "The solver name, \"CrankNicolson\".")
       .def_ro("status", &SolverReport::status, "How the last solve() ended.")
       .def_ro("steps", &SolverReport::steps, "Time steps done; 0 for the steady state.")
+      .def_ro("min_step", &SolverReport::min_step,
+              "With time_step_mode = ADAPTIVE: the shortest step done [s] (an "
+              "output time or end_time may shorten a step below min_time_step); "
+              "0 with fixed steps.")
+      .def_ro("max_step", &SolverReport::max_step,
+              "With time_step_mode = ADAPTIVE: the longest step done [s]; 0 "
+              "with fixed steps.")
+      .def_ro("rejected_steps", &SolverReport::rejected_steps,
+              "With time_step_mode = ADAPTIVE: the attempts rejected and taken "
+              "again shorter.")
+      .def_ro("steps_at_min", &SolverReport::steps_at_min,
+              "With time_step_mode = ADAPTIVE: the steps accepted at "
+              "min_time_step with an error estimate above step_tolerance.")
+      .def_ro("max_step_error", &SolverReport::max_step_error,
+              "With time_step_mode = ADAPTIVE: the largest error estimate of a "
+              "step done [K].")
       .def_ro("iterations", &SolverReport::iterations,
               "Iterations of every loop, added up.")
       .def_ro("max_step_iterations", &SolverReport::max_step_iterations,

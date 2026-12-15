@@ -293,6 +293,29 @@ class TestResolution:
         assert resolved.relaxation == 0.5
         assert resolved.capacity_scheme == solvers.CapacityScheme.AVERAGE_CAPACITY
 
+    def test_adaptive_time_step(self):
+        settings = solvers.Settings(
+            time_step=10.0,
+            end_time=500.0,
+            time_step_mode=solvers.TimeStepMode.ADAPTIVE,
+            step_tolerance=0.05,
+        )
+        assert settings.to_dict()["time_step_mode"] == "ADAPTIVE"
+        assert str(solvers.TimeStepMode.FIXED) == "FIXED"
+        context = solvers.ResolveContext()
+        context.solver_type = solvers.SolverType.CRANK_NICOLSON
+        resolved = solvers.resolve(settings, context)
+        assert resolved.time_step_mode == solvers.TimeStepMode.ADAPTIVE
+        assert resolved.step_tolerance == 0.05
+        assert resolved.min_time_step == pytest.approx(1e-5)
+        assert resolved.max_time_step == 500.0
+        settings.min_time_step = 600.0
+        with pytest.raises(ValueError):
+            solvers.resolve(settings, context)
+        fixed = solvers.resolve(solvers.Settings(time_step=1.0), context)
+        assert fixed.time_step_mode == solvers.TimeStepMode.FIXED
+        assert not fixed.applies("step_tolerance")
+
     def test_context_follows_the_model(self, basic_tmm):
         conduction = solvers.resolve_context(solvers.SolverType.CRANK_NICOLSON, make_chain_tmm())
         radiative = solvers.resolve_context(solvers.SolverType.STEADY_STATE, basic_tmm)

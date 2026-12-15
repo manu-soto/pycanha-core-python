@@ -185,6 +185,25 @@ inline void register_setting_enums(nb::module_ &m) {
              "when C is linear in T over the step.");
   add_enum_str(capacity_scheme);
 
+  nb::enum_<TimeStepMode> time_step_mode(
+      m, "TimeStepMode",
+      "How a Crank-Nicolson transient chooses the length of its time steps.");
+  time_step_mode
+      .value("FIXED", TimeStepMode::FIXED,
+             "Every step is time_step long, except that when the run is not a "
+             "whole number of steps its last one or two steps are shorter, so "
+             "that it ends at end_time.")
+      .value("ADAPTIVE", TimeStepMode::ADAPTIVE,
+             "Each step is as long as an estimate of its local error allows: "
+             "the steps grow where the temperatures change smoothly and "
+             "shorten where they change fast, such as at the entry to and the "
+             "exit from an eclipse. A step whose estimate exceeds "
+             "step_tolerance, or whose iterations do not converge, is taken "
+             "again from its start with a shorter length. time_step is the "
+             "length of the first step; the steps stay within [min_time_step, "
+             "max_time_step] and end exactly at every output time.");
+  add_enum_str(time_step_mode);
+
   nb::enum_<IterationMethod> iteration_method(
       m, "IterationMethod",
       "How the iterations of a Crank-Nicolson time step reach the "
@@ -340,7 +359,12 @@ inline void register_settings_class(nb::module_ &m) {
              std::optional<bool> reuse_factors, std::optional<double> reuse_tolerance,
              std::optional<bool> fixed_couplings, std::optional<int> threads,
              std::optional<double> start_time, std::optional<double> end_time,
-             std::optional<double> time_step, std::optional<double> output_interval,
+             std::optional<double> time_step,
+             std::optional<TimeStepMode> time_step_mode,
+             std::optional<double> step_tolerance,
+             std::optional<double> min_time_step,
+             std::optional<double> max_time_step,
+             std::optional<double> output_interval,
              std::optional<std::set<DataModelAttribute>> output_attributes,
              std::optional<std::string> output_name,
              std::optional<double> capacity_delta,
@@ -366,6 +390,10 @@ inline void register_settings_class(nb::module_ &m) {
             settings->start_time = start_time;
             settings->end_time = end_time;
             settings->time_step = time_step;
+            settings->time_step_mode = time_step_mode;
+            settings->step_tolerance = step_tolerance;
+            settings->min_time_step = min_time_step;
+            settings->max_time_step = max_time_step;
             settings->output_interval = output_interval;
             settings->output_attributes = std::move(output_attributes);
             settings->output_name = std::move(output_name);
@@ -390,7 +418,9 @@ inline void register_settings_class(nb::module_ &m) {
           "reuse_factors"_a = nb::none(), "reuse_tolerance"_a = nb::none(),
           "fixed_couplings"_a = nb::none(), "threads"_a = nb::none(),
           "start_time"_a = nb::none(), "end_time"_a = nb::none(),
-          "time_step"_a = nb::none(), "output_interval"_a = nb::none(),
+          "time_step"_a = nb::none(), "time_step_mode"_a = nb::none(),
+          "step_tolerance"_a = nb::none(), "min_time_step"_a = nb::none(),
+          "max_time_step"_a = nb::none(), "output_interval"_a = nb::none(),
           "output_attributes"_a = nb::none(), "output_name"_a = nb::none(),
           "capacity_delta"_a = nb::none(), "capacity_scheme"_a = nb::none(),
           "pardiso"_a = nb::none(), "eigen"_a = nb::none(),
@@ -418,6 +448,10 @@ inline void register_settings_class(nb::module_ &m) {
       .def_rw("start_time", &Settings::start_time, setting_doc("start_time"))
       .def_rw("end_time", &Settings::end_time, setting_doc("end_time"))
       .def_rw("time_step", &Settings::time_step, setting_doc("time_step"))
+      .def_rw("time_step_mode", &Settings::time_step_mode, setting_doc("time_step_mode"))
+      .def_rw("step_tolerance", &Settings::step_tolerance, setting_doc("step_tolerance"))
+      .def_rw("min_time_step", &Settings::min_time_step, setting_doc("min_time_step"))
+      .def_rw("max_time_step", &Settings::max_time_step, setting_doc("max_time_step"))
       .def_rw("output_interval", &Settings::output_interval, setting_doc("output_interval"))
       .def_rw("output_attributes", &Settings::output_attributes,
               stored_doc(std::string(setting_doc("output_attributes")) +
@@ -576,6 +610,14 @@ inline void register_resolution(nb::module_ &m) {
       .def_ro("start_time", &ResolvedSettings::start_time, setting_doc("start_time"))
       .def_ro("end_time", &ResolvedSettings::end_time, setting_doc("end_time"))
       .def_ro("time_step", &ResolvedSettings::time_step, setting_doc("time_step"))
+      .def_ro("time_step_mode", &ResolvedSettings::time_step_mode,
+              setting_doc("time_step_mode"))
+      .def_ro("step_tolerance", &ResolvedSettings::step_tolerance,
+              setting_doc("step_tolerance"))
+      .def_ro("min_time_step", &ResolvedSettings::min_time_step,
+              setting_doc("min_time_step"))
+      .def_ro("max_time_step", &ResolvedSettings::max_time_step,
+              setting_doc("max_time_step"))
       .def_ro("output_interval", &ResolvedSettings::output_interval,
               setting_doc("output_interval"))
       .def_ro("output_attributes", &ResolvedSettings::output_attributes,
