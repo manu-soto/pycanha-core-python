@@ -68,6 +68,37 @@ Solver types
    :show-inheritance:
    :exclude-members: __dict__, __weakref__, __module__
 
+Several cases at once
+---------------------
+
+:class:`~transient.CrankNicolsonSet` steps several models with the same nodes
+together (cases that differ in loads, starts, couplings or callbacks) and
+solves them on one shared factorization: each case's linear solves are
+flexible GMRES on its own matrix, preconditioned with factors all cases share,
+the cases' Krylov steps applied to the factors at once. Cases with the same
+radiative couplings share them too. ``use_gpu()`` keeps the shared factors on a
+Vulkan device.
+
+.. code-block:: python
+
+   cases = [make_case(load) for load in (10.0, 20.0, 30.0)]  # one model each
+   cs = solvers.transient.CrankNicolsonSet(cases)
+   cs.set_simulation_time(0.0, 5926.0, 10.0, 60.0)
+   cs.use_gpu(True)  # optional
+   cs.initialize()
+   cs.solve()
+   print(cs.set_report)  # factorizations, applications, where the factors are
+   temperatures = cs.output_model(1).T.values  # case 1
+
+.. autoclass:: pycanha_core.solvers.transient.CrankNicolsonSet
+   :members:
+   :special-members: __init__, __len__
+   :exclude-members: __dict__, __weakref__, __module__
+
+.. autoclass:: pycanha_core.solvers.transient.CrankNicolsonSetReport
+   :members:
+   :exclude-members: __dict__, __weakref__, __module__
+
 Periodic state
 --------------
 

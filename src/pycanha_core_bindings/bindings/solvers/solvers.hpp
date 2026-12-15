@@ -2,6 +2,7 @@
 
 #include <nanobind/nanobind.h>
 
+#include "bindings/solvers/case_set.hpp"
 #include "bindings/solvers/registry.hpp"
 #include "bindings/solvers/report.hpp"
 #include "bindings/solvers/settings.hpp"
@@ -25,6 +26,7 @@ inline void register_solvers(nb::module_ &m) {
   register_steady(steady);
   nb::module_ transient = m.def_submodule("transient", "Transient solvers");
   register_transient(transient);
+  register_case_set(transient);
   nb::module_ sensitivity =
       m.def_submodule("sensitivity", "Transient solvers with parameter derivatives");
   register_sensitivity(sensitivity);
