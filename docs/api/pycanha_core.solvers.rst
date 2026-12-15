@@ -225,6 +225,10 @@ Enumerations
    :members:
    :undoc-members:
 
+.. autoclass:: TimeStepMode
+   :members:
+   :undoc-members:
+
 .. autoclass:: IterationMethod
    :members:
    :undoc-members:
