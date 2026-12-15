@@ -127,6 +127,18 @@ class TestValueTypes:
         s.solar_source = rad.SolarSource.FaceSamples
         assert s.solar_source == rad.SolarSource.FaceSamples
 
+    def test_trace_settings_sun_grid_and_solar_diffuse(self):
+        assert rad.TraceSettings().solar_diffuse == rad.SolarDiffuse.Trace
+        s = rad.TraceSettings(
+            rays_per_face=1 << 20,
+            solar_source=rad.SolarSource.SunGrid,
+            solar_diffuse=rad.SolarDiffuse.Tally,
+        )
+        assert s.solar_source == rad.SolarSource.SunGrid
+        assert s.solar_diffuse == rad.SolarDiffuse.Tally
+        s.solar_diffuse = rad.SolarDiffuse.Trace
+        assert s.solar_diffuse == rad.SolarDiffuse.Trace
+
     def test_solar_state(self):
         sun = rad.SolarState(np.array([0.0, 0.0, -1.0]), 1361.0)
         np.testing.assert_allclose(np.asarray(sun.direction), [0.0, 0.0, -1.0])
@@ -440,6 +452,35 @@ class TestGebhart:
         with pytest.raises(ValueError):
             rad.gebhart_factors(
                 both_triangles, np.array([0.5, 0.5]), self._UNIT_AREAS
+            )
+
+    def test_absorb_diffuse_sources_spreads_by_the_exchange(self):
+        # Three faces of areas 1, 2, 0.5 and solar absorptances 0.5, 0.25, 0
+        # (A a = 0.5, 0.5, 0); the stored upper triangle gives B_00 = 0.1,
+        # B_01 = B_10 = 0.2 and B_11 = 0.04, the rest of each row to space.
+        props = np.array(
+            [
+                [0.9, 0.0, 0.0, 0.5, 0.0, 0.0],
+                [0.9, 0.0, 0.0, 0.25, 0.0, 0.0],
+                [0.9, 0.0, 0.0, 0.0, 1.0, 0.0],
+            ],
+            dtype=np.float32,
+        )
+        table = rad.MaterialTable(
+            props, np.array([0, 1, 2], dtype=np.int32), np.ones(3, dtype=bool)
+        )
+        areas = np.array([1.0, 2.0, 0.5])
+        dense = np.zeros((3, 3 + rad.num_virtual_columns))
+        dense[0, 0], dense[0, 1], dense[1, 1] = 0.05, 0.1, 0.02
+        dense[0, 3], dense[1, 3] = 0.35, 0.38
+        absorbed = rad.absorb_diffuse_sources(
+            csr_matrix(dense), rad.Band.Solar, table, areas, np.array([2.0, 4.0, 0.0])
+        )
+        np.testing.assert_allclose(absorbed, [1.0, 0.56, 0.0], rtol=1e-12)
+        # The face that absorbs nothing cannot send light out.
+        with pytest.raises(ValueError):
+            rad.absorb_diffuse_sources(
+                csr_matrix(dense), rad.Band.Solar, table, areas, np.array([0.0, 0.0, 1.0])
             )
 
     def test_gebhart_factors_accepts_bucket_carrying_vf(self):
