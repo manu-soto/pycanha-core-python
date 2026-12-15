@@ -26,6 +26,7 @@
 #include "bindings/solvers/solvers.hpp"
 #include "bindings/thermaldata/thermaldata.hpp"
 #include "bindings/tmm/couplings.hpp"
+#include "bindings/tmm/heaters.hpp"
 #include "bindings/tmm/nodes.hpp"
 #include "bindings/tmm/thermalmathematicalmodel.hpp"
 #include "bindings/tmm/thermalnetwork.hpp"
@@ -110,6 +111,8 @@ NB_MODULE(pycanha_core, m) {
   // before ThermalData which uses them.
   register_thermaldata_types(tmm_submodule);
   register_thermal_data(tmm_submodule);
+  // Before the models, whose heaters property returns them.
+  register_heaters(tmm_submodule);
 
   nb::module_ parameters_submodule =
       m.def_submodule("parameters", "Thermal parameters and formulas");
