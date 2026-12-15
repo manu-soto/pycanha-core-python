@@ -12,6 +12,7 @@
 #include <nanobind/stl/vector.h>
 
 #include "pycanha-core/tmm/heaters.hpp"
+#include "pycanha-core/tmm/thermalmathematicalmodel.hpp"
 
 namespace nb = nanobind;
 using namespace nanobind::literals; // NOLINT(build/namespaces)
@@ -182,7 +183,16 @@ inline void register_heaters(nb::module_ &m) {
       .def("reset", &Heaters::reset, "name"_a, "time"_a,
            "Zero the switch-ons, the time on and the duty cycle of one heater; its duty cycle starts "
            "again at `time` [s].")
-      .def("reset_all", &Heaters::reset_all, "time"_a, "reset() for every heater.");
+      .def("reset_all", &Heaters::reset_all, "time"_a, "reset() for every heater.")
+      .def("begin_solve", &Heaters::begin_solve, "model"_a, "steady"_a,
+           "What a solver does at the start of a solve: check the heaters against the model (raises "
+           "ValueError naming the heater), start the PID terms and the steady damping again, and in a "
+           "steady state evaluate the heaters once. For a driver that runs operations outside the "
+           "solvers.")
+      .def("update", &Heaters::update, "model"_a,
+           "Evaluate every heater at the model's temperatures and time and write the loads, as the "
+           "solvers do at each solver_loop callback. For a driver that runs operations outside the "
+           "solvers.");
 }
 
 } // namespace pycanha::bindings::tmm

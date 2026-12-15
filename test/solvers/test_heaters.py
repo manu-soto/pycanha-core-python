@@ -145,3 +145,13 @@ class TestHeaters:
 
         tm.heaters.reset("pid", 0.0)
         assert tm.heaters.status("pid").switch_ons == 0
+
+    def test_a_driver_can_evaluate_the_heaters_itself(self):
+        tm = plate_and_sink(start=275.0)
+        tm.heaters.define("h", thermostat([1], [1], 280.0, 285.0, 40.0))
+        tm.heaters.begin_solve(tm.tmm, False)
+        assert not tm.heaters.status("h").evaluated
+        tm.heaters.update(tm.tmm)
+        status = tm.heaters.status("h")
+        assert status.evaluated and status.on and status.measured_temperature == 275.0
+        assert tm.tmm.nodes.get_qi(1) == 40.0
