@@ -32,6 +32,7 @@
 #include "pycanha-core/tmm/bulk.hpp"
 #include "pycanha-core/tmm/conductivecouplings.hpp"
 #include "pycanha-core/tmm/coupling.hpp"
+#include "pycanha-core/tmm/heaters.hpp"
 #include "pycanha-core/tmm/onewaycouplings.hpp"
 #include "pycanha-core/tmm/radiativecouplings.hpp"
 #include "pycanha-core/tmm/node.hpp"
@@ -284,6 +285,11 @@ inline void register_thermal_model(nb::module_ &m) {
           nb::rv_policy::reference_internal,
           "Reference to the owned ThermalData store.")
       .def_prop_ro(
+          "heaters",
+          [](ThermalModel &self) -> pycanha::Heaters & { return self.heaters(); },
+          nb::rv_policy::reference_internal,
+          "Reference to the native heaters of the tmm, evaluated by the solvers.")
+      .def_prop_ro(
           "solvers",
           [](ThermalModel &self) -> SolverRegistry & { return self.solvers(); },
           nb::rv_policy::reference_internal,
@@ -444,6 +450,13 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
           },
           nb::rv_policy::reference_internal,
           "Reference to the ThermalData store.")
+      .def_prop_ro(
+          "heaters",
+          [](ThermalMathematicalModel &self) -> pycanha::Heaters & {
+            return self.heaters();
+          },
+          nb::rv_policy::reference_internal,
+          "Reference to the native heaters, evaluated by the solvers.")
       .def_prop_ro(
           "solvers",
           [](ThermalMathematicalModel &self) -> SolverRegistry & {
