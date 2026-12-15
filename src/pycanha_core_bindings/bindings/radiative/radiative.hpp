@@ -429,7 +429,26 @@ inline void register_radiative(nb::module_& m) {
              "a shadow ray toward the sun (the default).")
       .value("SunPlane", rad::SolarSource::SunPlane,
              "rays_per_face rays in total from a plane square to the sun "
-             "covering the parts: rays go only where the sun reaches.");
+             "covering the parts: rays go only where the sun reaches.")
+      .value("SunGrid", rad::SolarSource::SunGrid,
+             "The same plane cut into at least rays_per_face square cells, "
+             "one ray per cell (the centre for seed 0, one point drawn from "
+             "any other seed for every cell): the direct light is the same "
+             "on every run. The sampler does not apply.");
+
+  nb::enum_<rad::SolarDiffuse>(
+      m, "SolarDiffuse",
+      "What the solar kernel does with the light a surface reflects "
+      "diffusely.")
+      .value("Trace", rad::SolarDiffuse::Trace,
+             "Follow it ray by ray through every later reflection (the "
+             "default).")
+      .value("Tally", rad::SolarDiffuse::Tally,
+             "Do not follow it: SolarResult.diffuse holds the watts each face "
+             "reflects diffusely, and total the direct light plus what "
+             "arrives through specular reflections and transmissions; spread "
+             "the diffuse light with absorb_diffuse_sources and a solar-band "
+             "exchange result of the scene. Vulkan only.");
 
   nb::enum_<rad::AccumLayout>(
       m, "AccumLayout",
@@ -646,7 +665,7 @@ inline void register_radiative(nb::module_& m) {
              std::uint32_t seed, float energy_threshold,
              std::uint32_t max_bounces, bool normal_emission,
              rad::Sampler sampler,
-             rad::SolarSource solar_source,
+             rad::SolarSource solar_source, rad::SolarDiffuse solar_diffuse,
              bool robust_offset) {
             // By field name: seed and max_bounces are both uint32_t, so a
             // reorder of the core struct must fail to compile, not swap them.
@@ -657,6 +676,7 @@ inline void register_radiative(nb::module_& m) {
                                           .normal_emission = normal_emission,
                                           .sampler = sampler,
                                           .solar_source = solar_source,
+                                          .solar_diffuse = solar_diffuse,
                                           .robust_offset = robust_offset};
           },
           // The keyword defaults are the core's, so TraceSettings(seed=1)
@@ -668,6 +688,7 @@ inline void register_radiative(nb::module_& m) {
           "normal_emission"_a = trace_defaults.normal_emission,
           "sampler"_a = trace_defaults.sampler,
           "solar_source"_a = trace_defaults.solar_source,
+          "solar_diffuse"_a = trace_defaults.solar_diffuse,
           "robust_offset"_a = trace_defaults.robust_offset,
           "Build trace settings.")
       .def_rw("rays_per_face", &rad::TraceSettings::rays_per_face,
@@ -684,8 +705,13 @@ inline void register_radiative(nb::module_& m) {
       .def_rw("sampler", &rad::TraceSettings::sampler,
               "Emission sampling: Sampler.Random (default) or Sampler.Sobol.")
       .def_rw("solar_source", &rad::TraceSettings::solar_source,
-              "Solar ray origin: SolarSource.FaceSamples (default) or "
-              "SolarSource.SunPlane (rays_per_face is then the total).")
+              "Solar ray origin: SolarSource.FaceSamples (default), "
+              "SolarSource.SunPlane (rays_per_face is then the total) or "
+              "SolarSource.SunGrid (at least that many cells, one ray each).")
+      .def_rw("solar_diffuse", &rad::TraceSettings::solar_diffuse,
+              "Solar kernel: SolarDiffuse.Trace (default) follows the light "
+              "surfaces reflect diffusely, SolarDiffuse.Tally adds it up per "
+              "face in SolarResult.diffuse instead.")
       .def_rw("robust_offset", &rad::TraceSettings::robust_offset,
               "Rays leave surfaces by the ULP offset of Waechter & Binder "
               "(15 to 30 um near 1 m) instead of the default push of 16 "
@@ -1096,6 +1122,15 @@ inline void register_radiative(nb::module_& m) {
           nb::rv_policy::reference_internal,
           "(Nf,) W absorbed including reflections.")
       .def_prop_ro(
+          "diffuse",
+          [](const rad::SolarResult& r) -> Eigen::Ref<const Eigen::VectorXd> {
+            return r.diffuse;
+          },
+          nb::rv_policy::reference_internal,
+          "(Nf,) W each face reflects diffusely, which the trace did not "
+          "follow (SolarDiffuse.Tally; empty otherwise). total leaves it "
+          "out: add absorb_diffuse_sources of it.")
+      .def_prop_ro(
           "stats",
           [](const rad::SolarResult& r) -> const rad::TraceStats& {
             return r.stats;
@@ -1403,6 +1438,50 @@ inline void register_radiative(nb::module_& m) {
       "the two differ by more than the ray noise. Refining the faces brings "
       "this result to the trace; the nodes can stay the same "
       "(node1_step = node2_step = 0).");
+
+  m.def(
+      "absorb_diffuse_sources",
+      [](const rad::ExchangeResult& exchange,
+         const rad::MaterialTable& materials, const Eigen::VectorXd& face_areas,
+         const Eigen::VectorXd& sources) {
+        return rad::absorb_diffuse_sources(
+            exchange, materials,
+            std::span<const double>(
+                face_areas.data(),
+                static_cast<std::size_t>(face_areas.size())),
+            sources);
+      },
+      "exchange"_a, "materials"_a, "face_areas"_a, "sources"_a,
+      "(Nf,) W each face absorbs of the light that faces send out "
+      "diffusely (`sources`, W per face: SolarResult.diffuse of a "
+      "SolarDiffuse.Tally trace), spread with an exchange result of the same "
+      "scene in the light's band: Q_i = sum_j P_j H_ij / (A_j a_j). "
+      "`materials` and `face_areas` are the scene's (scene.materials(), "
+      "scene.face_areas()). It takes a face to send out what it reflects "
+      "diffusely evenly over its area, as the exchange trace emits; on a "
+      "face partly in shade the shares differ from a traced reflection, "
+      "less the finer the faces. Refused: a source on a face that absorbs "
+      "nothing in the band.");
+
+  m.def(
+      "absorb_diffuse_sources",
+      [](const rad::SparseMatrix& factors, rad::Band band,
+         const rad::MaterialTable& materials, const Eigen::VectorXd& face_areas,
+         const Eigen::VectorXd& sources) {
+        rad::ExchangeResult exchange;
+        exchange.band = band;
+        exchange.factors = factors;
+        return rad::absorb_diffuse_sources(
+            exchange, materials,
+            std::span<const double>(
+                face_areas.data(),
+                static_cast<std::size_t>(face_areas.size())),
+            sources);
+      },
+      "factors"_a, "band"_a, "materials"_a, "face_areas"_a, "sources"_a,
+      "The same from an exchange matrix in ExchangeResult.factors' form (the "
+      "upper triangle of H, Nf x Nf or Nf x (Nf + num_virtual_columns)) "
+      "and the band it was traced in.");
 
   m.def(
       "gebhart_node_factors",
