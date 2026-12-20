@@ -41,6 +41,8 @@ namespace nb = nanobind;
 using namespace nanobind::literals;  // NOLINT(build/namespaces)
 
 namespace rad = pycanha::radiative;
+// Node numbers as pycanha-core holds them (64-bit since its submodels).
+using NodeVector = Eigen::Matrix<pycanha::NodeNum, Eigen::Dynamic, 1>;
 namespace gmm = pycanha::gmm;
 
 // 1:1 nanobind exposure of pycanha::radiative. Zero policy: orbits, environments
@@ -1050,7 +1052,7 @@ inline void register_radiative(nb::module_& m) {
       .def_prop_ro(
           "nodes",
           [](const rad::NodeExchangeResult& r) {
-            return Eigen::VectorXi(Eigen::Map<const Eigen::VectorXi>(
+            return NodeVector(Eigen::Map<const NodeVector>(
                 r.nodes.data(), static_cast<Eigen::Index>(r.nodes.size())));
           },
           "Node numbers labelling the rows and node columns: "
@@ -1327,7 +1329,7 @@ inline void register_radiative(nb::module_& m) {
           "__init__",
           [](rad::NodeExchangeAccumulator* self,
              const rad::RadiativeScene& scene, rad::Band band,
-             const Eigen::VectorXi& node_numbers, rad::AccumConfig config,
+             const NodeVector& node_numbers, rad::AccumConfig config,
              const std::optional<Eigen::VectorXi>& absorptance_groups,
              const std::optional<std::vector<std::uint64_t>>& rays_per_face,
              rad::EscapeTallyConfig escape) {
@@ -1486,7 +1488,7 @@ inline void register_radiative(nb::module_& m) {
   m.def(
       "gebhart_node_factors",
       [](const rad::SparseMatrix& vf, const Eigen::VectorXd& emissivity,
-         const Eigen::VectorXi& node_numbers, const Eigen::VectorXd& face_areas,
+         const NodeVector& node_numbers, const Eigen::VectorXd& face_areas,
          double space_fraction_policy) {
         return rad::gebhart_node_factors(
             vf, emissivity,
@@ -1513,13 +1515,13 @@ inline void register_radiative(nb::module_& m) {
   // ---- CPU aggregation services ------------------------------------------
   m.def(
       "aggregate_nodes",
-      [](const Eigen::VectorXi& node_numbers) {
+      [](const NodeVector& node_numbers) {
         const std::vector<NodeNum> nodes = rad::aggregate_nodes(
             std::span<const NodeNum>(node_numbers.data(),
                                      static_cast<std::size_t>(
                                          node_numbers.size())));
-        return Eigen::VectorXi(
-            Eigen::Map<const Eigen::VectorXi>(nodes.data(),
+        return NodeVector(
+            Eigen::Map<const NodeVector>(nodes.data(),
                                               static_cast<Eigen::Index>(
                                                   nodes.size())));
       },
@@ -1575,7 +1577,7 @@ inline void register_radiative(nb::module_& m) {
   m.def(
       "aggregate_matrix",
       [](const rad::SparseMatrix& face_matrix,
-         const Eigen::VectorXi& node_numbers) {
+         const NodeVector& node_numbers) {
         return rad::aggregate_matrix(
             face_matrix,
             std::span<const NodeNum>(node_numbers.data(),
@@ -1595,8 +1597,8 @@ inline void register_radiative(nb::module_& m) {
   m.def(
       "aggregate_matrix",
       [](const rad::SparseMatrix& face_matrix,
-         const Eigen::VectorXi& row_node_numbers,
-         const Eigen::VectorXi& col_node_numbers) {
+         const NodeVector& row_node_numbers,
+         const NodeVector& col_node_numbers) {
         return rad::aggregate_matrix(
             face_matrix,
             std::span<const NodeNum>(row_node_numbers.data(),
@@ -1617,7 +1619,7 @@ inline void register_radiative(nb::module_& m) {
   m.def(
       "aggregate_flux",
       [](const Eigen::VectorXd& face_flux_w_m2,
-         const Eigen::VectorXi& node_numbers, const Eigen::VectorXd& face_areas) {
+         const NodeVector& node_numbers, const Eigen::VectorXd& face_areas) {
         return rad::aggregate_flux(
             face_flux_w_m2,
             std::span<const NodeNum>(node_numbers.data(),

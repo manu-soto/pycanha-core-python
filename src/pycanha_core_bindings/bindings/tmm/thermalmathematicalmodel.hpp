@@ -89,28 +89,100 @@ inline void register_entities_helper(nb::module_ &m) {
       m, "EntitiesHelper",
       "Structured helper for constructing thermal entities\n"
       "without manually passing the network.")
-      .def("attribute", &EntitiesHelper::attribute, "token"_a, "node_num"_a,
+      .def("attribute",
+           nb::overload_cast<std::string_view, pycanha::NodeNum>(
+               &EntitiesHelper::attribute, nb::const_),
+           "token"_a, "node_num"_a,
            "Create an entity from an attribute token and node number.")
-      .def("temperature", &EntitiesHelper::temperature, "node_num"_a,
-           "Create a temperature entity for a node.")
-      .def("capacity", &EntitiesHelper::capacity, "node_num"_a,
-           "Create a thermal-capacity entity for a node.")
-      .def("solar_heat", &EntitiesHelper::solar_heat, "node_num"_a,
-           "Create a solar-heat entity for a node.")
-      .def("albedo_heat", &EntitiesHelper::albedo_heat, "node_num"_a,
-           "Create an albedo-heat entity for a node.")
-      .def("earth_ir", &EntitiesHelper::earth_ir, "node_num"_a,
-           "Create an Earth-IR entity for a node.")
-      .def("internal_heat", &EntitiesHelper::internal_heat, "node_num"_a,
-           "Create an internal-heat entity for a node.")
-      .def("other_heat", &EntitiesHelper::other_heat, "node_num"_a,
-           "Create an other-heat entity for a node.")
-      .def("conductive_coupling", &EntitiesHelper::conductive_coupling,
-           "node_num_1"_a, "node_num_2"_a,
-           "Create a conductive-coupling entity.")
-      .def("radiative_coupling", &EntitiesHelper::radiative_coupling,
-           "node_num_1"_a, "node_num_2"_a,
-           "Create a radiative-coupling entity.")
+      .def("attribute",
+           nb::overload_cast<std::string_view, pycanha::NodeNum,
+                             pycanha::SubmodelId>(&EntitiesHelper::attribute,
+                                                  nb::const_),
+           "token"_a, "node_num"_a, "submodel"_a,
+           "Create an entity from an attribute token, for a node of a submodel.")
+      .def("temperature",
+           nb::overload_cast<pycanha::NodeNum>(&EntitiesHelper::temperature,
+                                               nb::const_),
+           "node_num"_a, "Create a temperature entity for a node.")
+      .def("temperature",
+           nb::overload_cast<pycanha::NodeNum, pycanha::SubmodelId>(
+               &EntitiesHelper::temperature, nb::const_),
+           "node_num"_a, "submodel"_a,
+           "Create a temperature entity for a node of a submodel.")
+      .def("capacity",
+           nb::overload_cast<pycanha::NodeNum>(&EntitiesHelper::capacity,
+                                               nb::const_),
+           "node_num"_a, "Create a thermal-capacity entity for a node.")
+      .def("capacity",
+           nb::overload_cast<pycanha::NodeNum, pycanha::SubmodelId>(
+               &EntitiesHelper::capacity, nb::const_),
+           "node_num"_a, "submodel"_a,
+           "Create a thermal-capacity entity for a node of a submodel.")
+      .def("solar_heat",
+           nb::overload_cast<pycanha::NodeNum>(&EntitiesHelper::solar_heat,
+                                               nb::const_),
+           "node_num"_a, "Create a solar-heat entity for a node.")
+      .def("solar_heat",
+           nb::overload_cast<pycanha::NodeNum, pycanha::SubmodelId>(
+               &EntitiesHelper::solar_heat, nb::const_),
+           "node_num"_a, "submodel"_a,
+           "Create a solar-heat entity for a node of a submodel.")
+      .def("albedo_heat",
+           nb::overload_cast<pycanha::NodeNum>(&EntitiesHelper::albedo_heat,
+                                               nb::const_),
+           "node_num"_a, "Create a albedo-heat entity for a node.")
+      .def("albedo_heat",
+           nb::overload_cast<pycanha::NodeNum, pycanha::SubmodelId>(
+               &EntitiesHelper::albedo_heat, nb::const_),
+           "node_num"_a, "submodel"_a,
+           "Create a albedo-heat entity for a node of a submodel.")
+      .def("earth_ir",
+           nb::overload_cast<pycanha::NodeNum>(&EntitiesHelper::earth_ir,
+                                               nb::const_),
+           "node_num"_a, "Create a Earth-IR entity for a node.")
+      .def("earth_ir",
+           nb::overload_cast<pycanha::NodeNum, pycanha::SubmodelId>(
+               &EntitiesHelper::earth_ir, nb::const_),
+           "node_num"_a, "submodel"_a,
+           "Create a Earth-IR entity for a node of a submodel.")
+      .def("internal_heat",
+           nb::overload_cast<pycanha::NodeNum>(&EntitiesHelper::internal_heat,
+                                               nb::const_),
+           "node_num"_a, "Create a internal-heat entity for a node.")
+      .def("internal_heat",
+           nb::overload_cast<pycanha::NodeNum, pycanha::SubmodelId>(
+               &EntitiesHelper::internal_heat, nb::const_),
+           "node_num"_a, "submodel"_a,
+           "Create a internal-heat entity for a node of a submodel.")
+      .def("other_heat",
+           nb::overload_cast<pycanha::NodeNum>(&EntitiesHelper::other_heat,
+                                               nb::const_),
+           "node_num"_a, "Create a other-heat entity for a node.")
+      .def("other_heat",
+           nb::overload_cast<pycanha::NodeNum, pycanha::SubmodelId>(
+               &EntitiesHelper::other_heat, nb::const_),
+           "node_num"_a, "submodel"_a,
+           "Create a other-heat entity for a node of a submodel.")
+      .def("conductive_coupling",
+           nb::overload_cast<pycanha::NodeNum, pycanha::NodeNum>(
+               &EntitiesHelper::conductive_coupling, nb::const_),
+           "node_num_1"_a, "node_num_2"_a, "Create a conductive-coupling entity.")
+      .def("conductive_coupling",
+           nb::overload_cast<pycanha::NodeNum, pycanha::NodeNum,
+                             pycanha::SubmodelId, pycanha::SubmodelId>(
+               &EntitiesHelper::conductive_coupling, nb::const_),
+           "node_num_1"_a, "node_num_2"_a, "submodel_1"_a, "submodel_2"_a,
+           "Create a conductive-coupling entity between nodes of any submodels.")
+      .def("radiative_coupling",
+           nb::overload_cast<pycanha::NodeNum, pycanha::NodeNum>(
+               &EntitiesHelper::radiative_coupling, nb::const_),
+           "node_num_1"_a, "node_num_2"_a, "Create a radiative-coupling entity.")
+      .def("radiative_coupling",
+           nb::overload_cast<pycanha::NodeNum, pycanha::NodeNum,
+                             pycanha::SubmodelId, pycanha::SubmodelId>(
+               &EntitiesHelper::radiative_coupling, nb::const_),
+           "node_num_1"_a, "node_num_2"_a, "submodel_1"_a, "submodel_2"_a,
+           "Create a radiative-coupling entity between nodes of any submodels.")
       .def("one_way_coupling", &EntitiesHelper::one_way_coupling,
            "upstream"_a, "downstream"_a,
            "Create a one-way-coupling entity GF(upstream, downstream); the "

@@ -428,18 +428,9 @@ inline BulkReport add_one_way_couplings_int64(
     OneWayCouplings &self, const InArray<std::int64_t> &upstream,
     const InArray<std::int64_t> &downstream, const DoubleArray &values,
     CouplingMerge merge) {
-  BulkReport out_of_range;
-  const auto narrowed_up = narrow_node_numbers(span_of(upstream), out_of_range);
-  if (!narrowed_up.has_value()) {
-    return out_of_range;
-  }
-  const auto narrowed_down =
-      narrow_node_numbers(span_of(downstream), out_of_range);
-  if (!narrowed_down.has_value()) {
-    return out_of_range;
-  }
-  return self.add_couplings(*narrowed_up, *narrowed_down, span_of(values),
-                            merge);
+  // Node numbers are 64-bit in the core since its submodels: no narrowing.
+  return self.add_couplings(span_of(upstream), span_of(downstream),
+                            span_of(values), merge);
 }
 
 inline void OneWayCouplings_b(nb::module_ &m) {
@@ -475,18 +466,6 @@ inline void OneWayCouplings_b(nb::module_ &m) {
            "downstream"_a, "values"_a, "merge"_a = CouplingMerge::OVERWRITE,
            nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(),
            add_one_way_couplings_doc)
-      .def(
-          "add_couplings",
-          [](OneWayCouplings &self, const InArray<NodeNum> &upstream,
-             const InArray<NodeNum> &downstream, const DoubleArray &values,
-             CouplingMerge merge) {
-            return self.add_couplings(span_of(upstream), span_of(downstream),
-                                      span_of(values), merge);
-          },
-          "upstream"_a, "downstream"_a, "values"_a,
-          "merge"_a = CouplingMerge::OVERWRITE,
-          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(),
-          add_one_way_couplings_doc)
       .def(
           "to_arrays",
           [](OneWayCouplings &self) {
