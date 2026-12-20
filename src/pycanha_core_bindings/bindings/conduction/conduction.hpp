@@ -18,6 +18,7 @@
 
 #include "bindings/tmm/bulk.hpp"
 #include "bindings/utils/logger.hpp"
+#include "pycanha-core/conduction/cell_far_field.hpp"
 #include "pycanha-core/conduction/conduction.hpp"
 #include "pycanha-core/conduction/links.hpp"
 #include "pycanha-core/conduction/model_parts.hpp"
@@ -593,7 +594,18 @@ inline void register_conduction(nb::module_& m) {
       .def_ro("middle", &cond::EdgeCell::middle,
               "The edge's point halfway along the face pair.")
       .def_ro("factor", &cond::EdgeCell::factor,
-              "Half-conductance to the edge per unit conductivity-thickness.");
+              "Half-conductance to the edge per unit conductivity-thickness.")
+      .def_ro("flat", &cond::EdgeCell::flat,
+              "Whether the face pair is a flat cell with straight edges.")
+      .def_ro("corners", &cond::EdgeCell::corners,
+              "A flat cell's corners in the item's frame, its piece of the "
+              "edge from the last to the third.");
+  m.def("cell_far_field", &cond::cell_far_field, "corners"_a,
+        "start"_a = 0.0, "end"_a = 1.0,
+        "divisions"_a = cond::CELL_FAR_FIELD_DIVISIONS,
+        "ESATAN's far-field half-conductance of a flat four-sided cell to the "
+        "part [start, end] of its edge from corners[3] to corners[2], per "
+        "unit conductivity-thickness (a triangle repeats a corner).");
   m.def("boundary_edge_cells", &cond::boundary_edge_cells, "primitive"_a,
         "thermal_mesh"_a, "direction"_a, "at_end"_a,
         "The face pairs along one edge of an item's grid (direction 1: the "
