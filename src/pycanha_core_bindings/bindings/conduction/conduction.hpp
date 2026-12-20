@@ -600,7 +600,10 @@ inline void register_conduction(nb::module_& m) {
       .def_ro("corners", &cond::EdgeCell::corners,
               "A flat cell's corners in the item's frame, its piece of the "
               "edge from the last to the third.");
-  m.def("cell_far_field", &cond::cell_far_field, "corners"_a,
+  m.def("cell_far_field",
+        nb::overload_cast<const std::array<pycanha::Point3D, 4>&, double,
+                          double, std::size_t>(&cond::cell_far_field),
+        "corners"_a,
         "start"_a = 0.0, "end"_a = 1.0,
         "divisions"_a = cond::CELL_FAR_FIELD_DIVISIONS,
         "ESATAN's far-field half-conductance of a flat four-sided cell to the "
