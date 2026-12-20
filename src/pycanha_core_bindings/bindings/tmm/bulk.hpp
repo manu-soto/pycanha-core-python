@@ -443,6 +443,15 @@ template <typename Class> void bind_bulk_couplings(nb::class_<Class> &cls) {
       .def(
           "to_arrays_sm",
           [](Class &self) {
+            // The couplings added since the last read are pending in the
+            // matrices: to_arrays stores them first, to_arrays_sm of the core
+            // does not, so they are stored here (the non-const matrix accessor
+            // does it) and every coupling is listed.
+            if constexpr (requires { self.get_coupling_matrices(); }) {
+              static_cast<void>(self.get_coupling_matrices());
+            } else {
+              static_cast<void>(self.matrices());
+            }
             auto arrays = self.to_arrays_sm();
             const auto ids = [](const std::vector<SubmodelId> &submodels) {
               std::vector<std::uint16_t> raw(submodels.size());

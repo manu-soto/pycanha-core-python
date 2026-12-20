@@ -270,3 +270,17 @@ def test_bulk_values_of_submodel_nodes() -> None:
     assert np.isnan(read[0])
     short = nodes.set_values(tmm.NodeAttribute.T, mixed, np.array([1.0, 2.0, 3.0]), submodels[:2])
     assert short.rejected == 3
+
+
+def test_to_arrays_sm_lists_couplings_just_added() -> None:
+    """No read of the matrices in between: the couplings still pending are listed too."""
+    model = tmm.ThermalMathematicalModel("pending")
+    model.add_node(1)
+    model.add_node(2)
+    model.conductive_couplings.add_coupling(1, 2, 0.5)
+    model.radiative_couplings.add_coupling(1, 2, 0.1)
+    for couplings, value in ((model.conductive_couplings, 0.5), (model.radiative_couplings, 0.1)):
+        first, second, values, sub_1, sub_2 = couplings.to_arrays_sm()
+        assert sorted((int(first[0]), int(second[0]))) == [1, 2]
+        assert list(values) == pytest.approx([value])
+        assert (int(sub_1[0]), int(sub_2[0])) == (ROOT, ROOT)
