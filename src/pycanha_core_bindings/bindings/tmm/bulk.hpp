@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -21,6 +22,7 @@
 #include "bindings/utils/logger.hpp"
 #include "pycanha-core/tmm/bulk.hpp"
 #include "pycanha-core/tmm/node.hpp"
+#include "pycanha-core/tmm/submodels.hpp"
 
 namespace nb = nanobind;
 using namespace nanobind::literals; // NOLINT(build/namespaces)
@@ -469,7 +471,28 @@ template <typename Class> void bind_bulk_couplings(nb::class_<Class> &cls) {
           },
           nb::rv_policy::move,
           "Every stored coupling as (node_1, node_2, values) arrays, in internal "
-          "order.");
+          "order.")
+      .def(
+          "to_arrays_sm",
+          [](Class &self) {
+            auto arrays = self.to_arrays_sm();
+            const auto ids = [](const std::vector<SubmodelId> &submodels) {
+              std::vector<std::uint16_t> raw(submodels.size());
+              std::ranges::transform(submodels, raw.begin(), [](SubmodelId id) {
+                return std::to_underlying(id);
+              });
+              return raw;
+            };
+            return std::make_tuple(to_numpy(std::move(arrays.node_1)),
+                                   to_numpy(std::move(arrays.node_2)),
+                                   to_numpy(std::move(arrays.values)),
+                                   to_numpy(ids(arrays.submodel_1)),
+                                   to_numpy(ids(arrays.submodel_2)));
+          },
+          nb::rv_policy::move,
+          "Every stored coupling as (node_1, node_2, values, submodel_1, "
+          "submodel_2) arrays, in the order of to_arrays; to_arrays refuses a "
+          "model with nodes in submodels.");
 }
 
 constexpr const char *set_types_doc =

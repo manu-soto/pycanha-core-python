@@ -93,6 +93,16 @@ def test_couplings_between_submodels() -> None:
             (frozenset((nodes.node_label_from_idx(idx1), nodes.node_label_from_idx(idx2))), value)
         )
     assert (frozenset(("panel:1", "box:1")), pytest.approx(0.4)) in seen
+    first, second, values, sub_1, sub_2 = conductive.to_arrays_sm()
+    rows = {
+        frozenset(((int(s1), int(n1)), (int(s2), int(n2)))): float(v)
+        for n1, n2, v, s1, s2 in zip(first, second, values, sub_1, sub_2, strict=True)
+    }
+    assert rows[frozenset(((panel, 1), (box, 1)))] == pytest.approx(0.4)
+    assert rows[frozenset(((ROOT, 1), (box, 2)))] == pytest.approx(0.75)
+    assert len(rows) == 3
+    with pytest.raises(RuntimeError):
+        conductive.to_arrays()
 
 
 def test_entities_of_submodel_nodes() -> None:
