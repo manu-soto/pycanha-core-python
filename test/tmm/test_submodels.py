@@ -1,0 +1,158 @@
+"""Test bindings for submodels: nodes as (number, submodel), couplings between submodels, flatten."""
+
+import pytest
+
+import pycanha_core as pcc
+
+tmm = pcc.tmm
+ROOT = tmm.ROOT_SUBMODEL
+
+
+def _model() -> tuple[tmm.ThermalMathematicalModel, int, int]:
+    """Node 1 in ROOT and nodes 1, 2 in each of two submodels, joined by couplings."""
+    model = tmm.ThermalMathematicalModel("submodels")
+    panel = model.add_submodel("Panel")
+    box = model.add_submodel("box")
+    model.add_node(1)
+    for submodel, temperature in ((panel, 300.0), (box, 280.0)):
+        for number in (1, 2):
+            node = tmm.Node(number)
+            node.T = temperature + number
+            node.C = 10.0 * number
+            model.add_node(node, submodel)
+    model.nodes.set_T(1, 290.0)
+    conductive = model.conductive_couplings
+    conductive.add_coupling(1, 2, 0.5, panel, panel)
+    conductive.add_coupling(1, 1, 0.25, panel, box)
+    conductive.add_coupling(1, 2, 0.75, ROOT, box)
+    model.radiative_couplings.add_coupling(2, 2, 0.1, panel, box)
+    return model, panel, box
+
+
+def test_registry() -> None:
+    model, panel, box = _model()
+    assert ROOT == 0
+    assert (panel, box) == (1, 2)
+    assert model.submodel_ids() == [0, 1, 2]
+    assert model.submodel_name(panel) == "panel"
+    assert model.submodel_id("PANEL") == panel
+    assert model.submodel_id("root") == ROOT
+    assert model.submodel_id("wing") is None
+    assert model.nodes.has_submodel_nodes()
+    model.rename_submodel(box, "cabinet")
+    assert model.submodel_id("cabinet") == box
+    with pytest.raises(ValueError, match="submodel"):
+        model.add_submodel("panel")
+
+
+def test_the_same_number_in_two_submodels() -> None:
+    model, panel, box = _model()
+    nodes = model.nodes
+    assert nodes.num_nodes == 5
+    assert nodes.is_node(1)
+    assert nodes.is_node(1, panel)
+    assert nodes.is_node(2, box)
+    assert not nodes.is_node(2)
+    assert nodes.get_T(1) == pytest.approx(290.0)
+    assert nodes.get_T(1, panel) == pytest.approx(301.0)
+    assert nodes.get_T(1, box) == pytest.approx(281.0)
+    assert nodes.get_C(2, box) == pytest.approx(20.0)
+    assert nodes.set_qi(2, 7.0, box)
+    assert nodes.get_qi(2, box) == pytest.approx(7.0)
+    assert nodes.get_qi(2, panel) == pytest.approx(0.0)
+    assert nodes.get_type(1, panel) == tmm.NodeType.DIFFUSIVE
+    labels = {nodes.node_label_from_idx(i) for i in range(nodes.num_nodes)}
+    assert labels == {"1", "panel:1", "panel:2", "box:1", "box:2"}
+    numbers, submodels = nodes.node_numbers_sm()
+    assert sorted(zip(submodels, numbers, strict=True)) == [
+        (0, 1), (1, 1), (1, 2), (2, 1), (2, 2)
+    ]
+    assert nodes.get_node_num_sm_from_idx(nodes.get_idx_from_node_num(2, box)) == (2, box)
+    keys = nodes.node_keys()
+    assert tmm.node_key(1, ROOT) in keys
+    assert tmm.node_key(2, box) in keys
+    assert tmm.node_key_number(tmm.node_key(2, box)) == 2
+    assert tmm.node_key_submodel(tmm.node_key(2, box)) == box
+
+
+def test_couplings_between_submodels() -> None:
+    model, panel, box = _model()
+    conductive = model.conductive_couplings
+    assert conductive.get_coupling_value(1, 2, panel, panel) == pytest.approx(0.5)
+    assert conductive.get_coupling_value(1, 1, box, panel) == pytest.approx(0.25)
+    assert conductive.get_coupling_value(2, 1, box, ROOT) == pytest.approx(0.75)
+    assert model.radiative_couplings.get_coupling_value(2, 2, box, panel) == pytest.approx(0.1)
+    conductive.set_coupling_value(1, 1, 0.4, panel, box)
+    assert conductive.get_coupling_value(1, 1, panel, box) == pytest.approx(0.4)
+    seen = set()
+    matrices = conductive.matrices()
+    nodes = model.nodes
+    for k in range(matrices.num_total_couplings):
+        idx1, idx2, value = matrices.get_idxs_and_coupling_value_from_coupling_idx(k)
+        seen.add(
+            (frozenset((nodes.node_label_from_idx(idx1), nodes.node_label_from_idx(idx2))), value)
+        )
+    assert (frozenset(("panel:1", "box:1")), pytest.approx(0.4)) in seen
+
+
+def test_entities_of_submodel_nodes() -> None:
+    model, panel, box = _model()
+    network = model.network
+    entity = pcc.parameters.Entity.t(network, 1, panel)
+    assert entity.get_value() == pytest.approx(301.0)
+    coupling = pcc.parameters.Entity.gl(network, 1, 2, ROOT, box)
+    assert coupling.get_value() == pytest.approx(0.75)
+    parsed = pcc.parameters.Entity.from_string(network, "T:box:2")
+    assert parsed is not None
+    assert parsed.get_value() == pytest.approx(282.0)
+
+
+def test_flatten_and_back() -> None:
+    model, panel, box = _model()
+    mapping = model.flatten()
+    nodes = model.nodes
+    assert not nodes.has_submodel_nodes()
+    assert sorted(mapping.numbers) == mapping.numbers
+    assert len(mapping.numbers) == 4
+    flat_panel_1 = mapping.numbers[mapping.keys.index(tmm.node_key(1, panel))]
+    assert nodes.get_T(flat_panel_1) == pytest.approx(301.0)
+    model.unflatten(mapping)
+    assert nodes.get_T(1, panel) == pytest.approx(301.0)
+    assert model.conductive_couplings.get_coupling_value(1, 1, panel, box) == pytest.approx(0.25)
+
+
+def test_unflatten_a_mapping_made_by_hand() -> None:
+    """A model read with plain numbers goes to its submodels with a mapping of one's own."""
+    model = tmm.ThermalMathematicalModel("by_hand")
+    model.add_node(1)
+    model.add_node(101)
+    model.add_node(102)
+    model.conductive_couplings.add_coupling(101, 102, 2.0)
+    model.conductive_couplings.add_coupling(1, 101, 3.0)
+    panel = model.add_submodel("panel")
+    mapping = tmm.FlattenMapping([101, 102], [tmm.node_key(1, panel), tmm.node_key(2, panel)])
+    model.unflatten(mapping)
+    nodes = model.nodes
+    assert nodes.is_node(1)
+    assert nodes.is_node(1, panel)
+    assert nodes.is_node(2, panel)
+    assert not nodes.is_node(101)
+    conductive = model.conductive_couplings
+    assert conductive.get_coupling_value(1, 2, panel, panel) == pytest.approx(2.0)
+    assert conductive.get_coupling_value(1, 1, ROOT, panel) == pytest.approx(3.0)
+
+
+def test_flattened_copy_leaves_the_model() -> None:
+    model, panel, _box = _model()
+    copy, mapping = model.flattened("flat")
+    assert model.nodes.is_node(1, panel)
+    assert not copy.nodes.has_submodel_nodes()
+    assert len(mapping.keys) == 4
+
+
+def test_a_submodel_id_out_of_range_is_refused() -> None:
+    model, _panel, _box = _model()
+    with pytest.raises(TypeError):
+        model.nodes.get_T(1, 40000)
+    with pytest.raises(TypeError):
+        model.nodes.get_T(1, -1)
