@@ -155,14 +155,7 @@ inline void register_conduction(nb::module_& m) {
               "its exact solid; a parity setting, not a more accurate one (the "
               "sampled measure of cut cells of ESATAN-TMS, which takes 128). "
               "Capacities follow it, and assign_node_areas given these "
-              "options.")
-      .def_rw("solid_cell_divisions", &cond::TmmBuildOptions::solid_cell_divisions,
-              "How the cells of a lumped solid cylinder conduct. 0 (the "
-              "default): by the exact far field of each cell's section across "
-              "the axis and over the exact area of its ends along it. N > 0: "
-              "the section's field solved with linear triangles on an N x N "
-              "polar mesh and each end drawn with N facets, a parity setting "
-              "that follows ESATAN-TMS (N = 12).");
+              "options.");
 
   // ---- diagnostics --------------------------------------------------------
   nb::enum_<cond::DiagnosticCode>(
@@ -613,8 +606,15 @@ inline void register_conduction(nb::module_& m) {
       .def_ro("factor", &cond::SolidLink::factor,
               "Area over length [m]; the bulk's conductivity multiplies it.");
   m.def("lumped_solid_links", &cond::lumped_solid_links, "solid"_a,
-        "options"_a = cond::TmmBuildOptions{},
-        "Every conductor between the nodes of a lumped solid.");
+        "Every conductor between the nodes of a lumped solid (exact far field, "
+        "or ESATAN's discretisation when the solid's section_divisions is "
+        "set).");
+  m.def("sector_arc_conductance", &cond::sector_arc_conductance, "span"_a,
+        "beta"_a, "to_outer"_a, "divisions"_a = 0,
+        "Far-field conductance of an annular sector (angle span, radii "
+        "beta * R and R) to its outer arc (to_outer) or its inner arc, per unit "
+        "conductivity-thickness: exact, or solved on a polar mesh of divisions "
+        "x divisions linear triangles.");
   m.def("non_geometric_part", &cond::non_geometric_part, "node"_a,
         "options"_a = cond::TmmBuildOptions{},
         "The network part of a node without geometry.");

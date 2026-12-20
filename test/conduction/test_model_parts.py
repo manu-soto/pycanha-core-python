@@ -142,10 +142,10 @@ def test_a_solid_cylinder_takes_the_exact_far_field():
     assert exact.node_b == solid.first_surface_node
     # A disc heated at its centre: twice its angle.
     assert exact.factor == pytest.approx(4.0 * math.pi)
-    options = cond.TmmBuildOptions()
-    options.solid_cell_divisions = 12
-    coarse = cond.lumped_solid_links(solid, options)[0].factor
+    solid.section_divisions = 12
+    coarse = cond.lumped_solid_links(solid)[0].factor
     assert 4.0 * math.pi < coarse < 1.02 * 4.0 * math.pi
+    assert cond.sector_arc_conductance(math.pi, 0.0, True) == pytest.approx(2.0 * math.pi)
 
 
 def test_the_cells_along_an_edge():

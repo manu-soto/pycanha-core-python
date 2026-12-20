@@ -144,6 +144,11 @@ inline void ModelEntities_b(nb::module_& m) {
       .def_prop_ro("node_step", &LumpedSolid::node_step)
       .def_prop_rw("bulk", &LumpedSolid::bulk, &LumpedSolid::set_bulk)
       .def_prop_rw("frame", &LumpedSolid::frame, &LumpedSolid::set_frame)
+      .def_prop_rw("section_divisions", &LumpedSolid::section_divisions,
+                   &LumpedSolid::set_section_divisions,
+                   "0: a cylinder's cells conduct by the exact far field; N: by "
+                   "ESATAN-TMS's discretisation of it (N = 12), for a reader that "
+                   "must give its results.")
       .def_prop_ro("is_sector", &LumpedSolid::is_sector)
       .def_prop_ro("sweep", &LumpedSolid::sweep, "Cylinder angle [rad].")
       .def_prop_ro("volume_count", &LumpedSolid::volume_count)
