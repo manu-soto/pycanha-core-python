@@ -7,6 +7,7 @@
 #include <nanobind/stl/vector.h>
 
 #include "bindings/tmm/bulk.hpp"
+#include "bindings/tmm/submodels.hpp"
 #include "bindings/utils/value_eq.hpp"
 #include "pycanha-core/tmm/bulk.hpp"
 #include "pycanha-core/tmm/node.hpp"
@@ -59,10 +60,20 @@ inline void ThermalNetwork_b(nb::module_ &m) {
                    std::shared_ptr<RadiativeCouplings>>(),
           "nodes"_a, "conductive"_a, "radiative"_a,
           "Create a thermal network from existing components.")
-      .def("add_node", &ThermalNetwork::add_node, "node"_a,
-           "Add a node to the network.")
-      .def("remove_node", &ThermalNetwork::remove_node, "node_num"_a,
-           "Remove a node from the network by user node number.")
+      .def("add_node",
+           nb::overload_cast<pycanha::Node &>(&ThermalNetwork::add_node),
+           "node"_a, "Add a node to the network.")
+      .def("add_node",
+           nb::overload_cast<pycanha::Node &, pycanha::SubmodelId>(
+               &ThermalNetwork::add_node),
+           "node"_a, "submodel"_a, "Add a node to a submodel of the network.")
+      .def("remove_node",
+           nb::overload_cast<pycanha::Index>(&ThermalNetwork::remove_node),
+           "node_num"_a, "Remove a node from the network by user node number.")
+      .def("remove_node",
+           nb::overload_cast<pycanha::NodeNum, pycanha::SubmodelId>(
+               &ThermalNetwork::remove_node),
+           "node_num"_a, "submodel"_a, "Remove a node of a submodel.")
       .def("synchronize_structure", &ThermalNetwork::synchronize_structure,
            "Size both coupling containers to the current nodes. Nodes appended "
            "at the end of their block grow them lazily, and the solvers do this "

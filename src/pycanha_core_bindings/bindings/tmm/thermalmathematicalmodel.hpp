@@ -9,6 +9,7 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/function.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
@@ -17,6 +18,7 @@
 #include "bindings/parameters/parameters.hpp"
 #include "bindings/tmm/bulk.hpp"
 #include "bindings/tmm/couplings.hpp"
+#include "bindings/tmm/submodels.hpp"
 #include "bindings/utils/logger.hpp"
 #include "pycanha-core/conduction/options.hpp"
 #include "pycanha-core/globals.hpp"
@@ -483,13 +485,72 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
           "node"_a, "Add a Node object to the model.")
       .def(
           "add_node",
-          [](ThermalMathematicalModel &self, int node_num) {
+          [](ThermalMathematicalModel &self, pycanha::NodeNum node_num) {
             self.add_node(static_cast<Index>(node_num));
           },
           "node_num"_a, "Add a default node by user node number.")
       .def(
+          "add_node",
+          [](ThermalMathematicalModel &self, const Node &node,
+             pycanha::SubmodelId submodel) { self.add_node(node, submodel); },
+          "node"_a, "submodel"_a,
+          "Add a Node object to a submodel (0 is ROOT).")
+      .def(
+          "add_node",
+          [](ThermalMathematicalModel &self, pycanha::NodeNum node_num,
+             pycanha::SubmodelId submodel) {
+            self.add_node(node_num, submodel);
+          },
+          "node_num"_a, "submodel"_a,
+          "Add a default node to a submodel by its number there.")
+      .def("add_submodel", &ThermalMathematicalModel::add_submodel, "name"_a,
+           "Add an empty submodel and return its id (1, 2, ...). Names are "
+           "case-insensitive and stored in lower case; they start with a "
+           "letter and hold only letters, digits and '_'; 'root' is ROOT's.")
+      .def("rename_submodel", &ThermalMathematicalModel::rename_submodel,
+           "submodel"_a, "name"_a, "Rename a submodel; its id and nodes stay.")
+      .def("remove_submodel", &ThermalMathematicalModel::remove_submodel,
+           "submodel"_a,
+           "Remove a submodel with all its nodes and their couplings.")
+      .def("submodel_id", &ThermalMathematicalModel::submodel_id, "name"_a,
+           "The id of a submodel name (any case), or None; 'root' gives 0.")
+      .def("submodel_name", &ThermalMathematicalModel::submodel_name,
+           "submodel"_a, "The stored (lower-case) name of a submodel.")
+      .def("submodel_ids", &ThermalMathematicalModel::submodel_ids,
+           "Every existing submodel id, ROOT (0) first.")
+      .def("flatten",
+           nb::overload_cast<>(&ThermalMathematicalModel::flatten),
+           "Move the nodes of every submodel to ROOT, for tools without "
+           "submodels: node n of the j-th submodel becomes j * 10**k + n, k "
+           "the number of digits of the largest |number|. Couplings and "
+           "formulas follow their nodes; the submodels stay registered, "
+           "empty. Returns the FlattenMapping that unflatten takes.")
+      .def(
+          "flatten",
+          [](ThermalMathematicalModel &self,
+             const std::vector<pycanha::SubmodelId> &submodels,
+             const std::vector<pycanha::NodeNum> &offsets) {
+            return self.flatten(submodels, offsets);
+          },
+          "submodels"_a, "offsets"_a,
+          "flatten with explicit offsets: node n of submodels[i] becomes "
+          "offsets[i] + n. Every submodel with nodes needs an offset.")
+      .def("unflatten", &ThermalMathematicalModel::unflatten, "mapping"_a,
+           "Return to its submodel every ROOT node whose number the mapping "
+           "lists (couplings and formulas follow).")
+      .def(
+          "flattened",
+          [](const ThermalMathematicalModel &self,
+             const std::optional<std::string> &new_name,
+             bool with_thermal_data) {
+            return self.flattened(new_name, with_thermal_data);
+          },
+          "new_name"_a = nb::none(), "with_thermal_data"_a = false,
+          "A flattened copy of the model and its FlattenMapping; this model "
+          "is not changed.")
+      .def(
           "add_conductive_coupling",
-          [](ThermalMathematicalModel &self, int node_1, int node_2,
+          [](ThermalMathematicalModel &self, pycanha::NodeNum node_1, pycanha::NodeNum node_2,
              double value) {
             self.add_conductive_coupling(static_cast<Index>(node_1),
                                          static_cast<Index>(node_2), value);
@@ -504,7 +565,7 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
           "coupling"_a, "Add a conductive coupling from a Coupling object.")
       .def(
           "add_radiative_coupling",
-          [](ThermalMathematicalModel &self, int node_1, int node_2,
+          [](ThermalMathematicalModel &self, pycanha::NodeNum node_1, pycanha::NodeNum node_2,
              double value) {
             self.add_radiative_coupling(static_cast<Index>(node_1),
                                         static_cast<Index>(node_2), value);

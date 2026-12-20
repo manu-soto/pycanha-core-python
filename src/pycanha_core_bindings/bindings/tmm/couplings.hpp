@@ -9,7 +9,10 @@
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
+#include <nanobind/stl/optional.h>
+
 #include "bindings/tmm/bulk.hpp"
+#include "bindings/tmm/submodels.hpp"
 #include "pycanha-core/tmm/bulk.hpp"
 #include "pycanha-core/tmm/conductivecouplings.hpp"
 #include "pycanha-core/tmm/coupling.hpp"
@@ -27,7 +30,9 @@ using pycanha::CouplingMatrices;
 using pycanha::Couplings;
 using pycanha::Index;
 using pycanha::IntAddress;
+using pycanha::NodeNum;
 using pycanha::Nodes;
+using pycanha::SubmodelId;
 using pycanha::OneWayCouplings;
 using pycanha::RadiativeCouplings;
 
@@ -174,12 +179,60 @@ inline void Couplings_b(nb::module_ &m) {
           },
           nb::rv_policy::reference_internal,
           "Return a reference to the underlying CouplingMatrices.")
-      .def("get_coupling_value", &Couplings::get_coupling_value, "node_num_1"_a,
-           "node_num_2"_a,
+      .def("get_coupling_value",
+           nb::overload_cast<Index, Index>(&Couplings::get_coupling_value),
+           "node_num_1"_a, "node_num_2"_a,
            "Get the conductance value between two nodes.")
-      .def("set_coupling_value", &Couplings::set_coupling_value, "node_num_1"_a,
-           "node_num_2"_a, "value"_a,
+      .def("get_coupling_value",
+           nb::overload_cast<NodeNum, NodeNum, SubmodelId, SubmodelId>(
+               &Couplings::get_coupling_value),
+           "node_num_1"_a, "node_num_2"_a, "submodel_1"_a, "submodel_2"_a,
+           "Get the conductance value between two nodes of any submodels.")
+      .def("set_coupling_value",
+           nb::overload_cast<Index, Index, double>(
+               &Couplings::set_coupling_value),
+           "node_num_1"_a, "node_num_2"_a, "value"_a,
            "Set the conductance value between two nodes.")
+      .def("set_coupling_value",
+           nb::overload_cast<NodeNum, NodeNum, double, SubmodelId, SubmodelId>(
+               &Couplings::set_coupling_value),
+           "node_num_1"_a, "node_num_2"_a, "value"_a, "submodel_1"_a,
+           "submodel_2"_a,
+           "Set the conductance value between two nodes of any submodels.")
+      .def("add_ovw_coupling",
+           nb::overload_cast<NodeNum, NodeNum, double, SubmodelId, SubmodelId>(
+               &Couplings::add_ovw_coupling),
+           "node_num_1"_a, "node_num_2"_a, "value"_a, "submodel_1"_a,
+           "submodel_2"_a,
+           "Add or overwrite a coupling between nodes of any submodels.")
+      .def("add_sum_coupling",
+           nb::overload_cast<NodeNum, NodeNum, double, SubmodelId, SubmodelId>(
+               &Couplings::add_sum_coupling),
+           "node_num_1"_a, "node_num_2"_a, "value"_a, "submodel_1"_a,
+           "submodel_2"_a,
+           "Add a coupling between nodes of any submodels, summing with any "
+           "existing value.")
+      .def("add_new_coupling",
+           nb::overload_cast<NodeNum, NodeNum, double, SubmodelId, SubmodelId>(
+               &Couplings::add_new_coupling),
+           "node_num_1"_a, "node_num_2"_a, "value"_a, "submodel_1"_a,
+           "submodel_2"_a,
+           "Add a coupling between nodes of any submodels only if it does not "
+           "exist yet.")
+      .def("add_coupling",
+           nb::overload_cast<NodeNum, NodeNum, double, SubmodelId, SubmodelId>(
+               &Couplings::add_coupling),
+           "node_num_1"_a, "node_num_2"_a, "value"_a, "submodel_1"_a,
+           "submodel_2"_a, "Add a coupling between nodes of any submodels.")
+      .def("coupling_exists",
+           nb::overload_cast<NodeNum, NodeNum, SubmodelId, SubmodelId>(
+               &Couplings::coupling_exists),
+           "node_num_1"_a, "node_num_2"_a, "submodel_1"_a, "submodel_2"_a,
+           "Check whether a coupling exists between nodes of any submodels.")
+      .def("get_coupling_sm_from_coupling_idx",
+           &Couplings::get_coupling_sm_from_coupling_idx, "idx"_a,
+           "The coupling at a flat coupling index, with the submodels of its "
+           "nodes (a CouplingSm), or None for a bad index.")
       .def(
           "add_ovw_coupling",
           nb::overload_cast<Index, Index, double>(&Couplings::add_ovw_coupling),
@@ -243,11 +296,14 @@ inline void Couplings_b(nb::module_ &m) {
           },
           "node_num_1"_a, "node_num_2"_a,
           "Memory address of the coupling value for formula binding.")
-      .def("get_coupling_value_address", &Couplings::get_coupling_value_address,
+      .def("get_coupling_value_address",
+           nb::overload_cast<Index, Index>(
+               &Couplings::get_coupling_value_address),
            "node_num_1"_a, "node_num_2"_a,
            "Memory address (as int) of the coupling value.")
-      .def("coupling_exists", &Couplings::coupling_exists, "node_num_1"_a,
-           "node_num_2"_a,
+      .def("coupling_exists",
+           nb::overload_cast<Index, Index>(&Couplings::coupling_exists),
+           "node_num_1"_a, "node_num_2"_a,
            "Check whether a coupling exists between two nodes.")
       .def("get_coupling_from_coupling_idx",
            &Couplings::get_coupling_from_coupling_idx, "idx"_a,
@@ -271,12 +327,35 @@ inline void ConductiveCouplings_b(nb::module_ &m) {
                &ConductiveCouplings::add_coupling),
            "coupling"_a,
            "Add a conductive coupling from a Coupling object.")
-      .def("set_coupling_value", &ConductiveCouplings::set_coupling_value,
+      .def("add_coupling",
+           nb::overload_cast<NodeNum, NodeNum, double, SubmodelId, SubmodelId>(
+               &ConductiveCouplings::add_coupling),
+           "node_num_1"_a, "node_num_2"_a, "value"_a, "submodel_1"_a,
+           "submodel_2"_a,
+           "Add a conductive coupling [W/K] between nodes of any submodels.")
+      .def("set_coupling_value",
+           nb::overload_cast<Index, Index, double>(
+               &ConductiveCouplings::set_coupling_value),
            "node_num_1"_a, "node_num_2"_a, "value"_a,
            "Set the conductive coupling value [W/K] between two nodes.")
-      .def("get_coupling_value", &ConductiveCouplings::get_coupling_value,
+      .def("set_coupling_value",
+           nb::overload_cast<NodeNum, NodeNum, double, SubmodelId, SubmodelId>(
+               &ConductiveCouplings::set_coupling_value),
+           "node_num_1"_a, "node_num_2"_a, "value"_a, "submodel_1"_a,
+           "submodel_2"_a,
+           "Set the conductive coupling value [W/K] between nodes of any "
+           "submodels.")
+      .def("get_coupling_value",
+           nb::overload_cast<Index, Index>(
+               &ConductiveCouplings::get_coupling_value),
            "node_num_1"_a, "node_num_2"_a,
-           "Get the conductive coupling value [W/K] between two nodes.");
+           "Get the conductive coupling value [W/K] between two nodes.")
+      .def("get_coupling_value",
+           nb::overload_cast<NodeNum, NodeNum, SubmodelId, SubmodelId>(
+               &ConductiveCouplings::get_coupling_value),
+           "node_num_1"_a, "node_num_2"_a, "submodel_1"_a, "submodel_2"_a,
+           "Get the conductive coupling value [W/K] between nodes of any "
+           "submodels.");
   cls.def(
       "matrices", [](ConductiveCouplings &self) -> CouplingMatrices & { return self.matrices(); },
       nb::rv_policy::reference_internal,
@@ -301,12 +380,35 @@ inline void RadiativeCouplings_b(nb::module_ &m) {
                &RadiativeCouplings::add_coupling),
            "coupling"_a,
            "Add a radiative coupling from a Coupling object.")
-      .def("set_coupling_value", &RadiativeCouplings::set_coupling_value,
+      .def("add_coupling",
+           nb::overload_cast<NodeNum, NodeNum, double, SubmodelId, SubmodelId>(
+               &RadiativeCouplings::add_coupling),
+           "node_num_1"_a, "node_num_2"_a, "value"_a, "submodel_1"_a,
+           "submodel_2"_a,
+           "Add a radiative coupling [m^2] between nodes of any submodels.")
+      .def("set_coupling_value",
+           nb::overload_cast<Index, Index, double>(
+               &RadiativeCouplings::set_coupling_value),
            "node_num_1"_a, "node_num_2"_a, "value"_a,
            "Set the radiative coupling value [m^2] between two nodes.")
-      .def("get_coupling_value", &RadiativeCouplings::get_coupling_value,
+      .def("set_coupling_value",
+           nb::overload_cast<NodeNum, NodeNum, double, SubmodelId, SubmodelId>(
+               &RadiativeCouplings::set_coupling_value),
+           "node_num_1"_a, "node_num_2"_a, "value"_a, "submodel_1"_a,
+           "submodel_2"_a,
+           "Set the radiative coupling value [m^2] between nodes of any "
+           "submodels.")
+      .def("get_coupling_value",
+           nb::overload_cast<Index, Index>(
+               &RadiativeCouplings::get_coupling_value),
            "node_num_1"_a, "node_num_2"_a,
-           "Get the radiative coupling value [m^2] between two nodes.");
+           "Get the radiative coupling value [m^2] between two nodes.")
+      .def("get_coupling_value",
+           nb::overload_cast<NodeNum, NodeNum, SubmodelId, SubmodelId>(
+               &RadiativeCouplings::get_coupling_value),
+           "node_num_1"_a, "node_num_2"_a, "submodel_1"_a, "submodel_2"_a,
+           "Get the radiative coupling value [m^2] between nodes of any "
+           "submodels.");
   cls.def(
       "matrices", [](RadiativeCouplings &self) -> CouplingMatrices & { return self.matrices(); },
       nb::rv_policy::reference_internal,

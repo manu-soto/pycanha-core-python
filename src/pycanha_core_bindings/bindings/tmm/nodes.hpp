@@ -8,14 +8,17 @@
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
 #include "bindings/tmm/bulk.hpp"
+#include "bindings/tmm/submodels.hpp"
 #include "pycanha-core/tmm/bulk.hpp"
 #include "pycanha-core/tmm/node.hpp"
 #include "pycanha-core/tmm/nodes.hpp"
+#include "pycanha-core/tmm/submodels.hpp"
 
 namespace nb = nanobind;
 using namespace nanobind::literals; // NOLINT(build/namespaces)
@@ -24,6 +27,7 @@ using pycanha::Node;
 using pycanha::NodeNum;
 using pycanha::Nodes;
 using pycanha::NodeType;
+using pycanha::SubmodelId;
 
 namespace pycanha::bindings::tmm {
 
@@ -107,89 +111,266 @@ inline void Nodes_b(nb::module_ &m) {
             self.estimated_number_of_nodes = value;
           },
           "Hint for pre-allocating internal storage.")
-      .def("add_node", &Nodes::add_node, "node"_a,
+      .def("add_node", nb::overload_cast<Node &>(&Nodes::add_node), "node"_a,
            "Add a node to the container.")
-      .def("remove_node", &Nodes::remove_node, "node_num"_a,
-           "Remove a node by its user node number.")
-      .def("is_node", &Nodes::is_node, "node_num"_a,
-           "Check whether a node with the given number exists.")
+      .def("add_node", nb::overload_cast<Node &, SubmodelId>(&Nodes::add_node),
+           "node"_a, "submodel"_a,
+           "Add a node to a submodel (0 is ROOT); a submodel that does not "
+           "exist is refused with an error log.")
+      .def("remove_node", nb::overload_cast<NodeNum>(&Nodes::remove_node),
+           "node_num"_a, "Remove a node by its user node number.")
+      .def("remove_node",
+           nb::overload_cast<NodeNum, SubmodelId>(&Nodes::remove_node),
+           "node_num"_a, "submodel"_a, "Remove a node of a submodel.")
+      .def("is_node", nb::overload_cast<NodeNum>(&Nodes::is_node, nb::const_),
+           "node_num"_a, "Check whether a node with the given number exists.")
+      .def("is_node",
+           nb::overload_cast<NodeNum, SubmodelId>(&Nodes::is_node, nb::const_),
+           "node_num"_a, "submodel"_a,
+           "Check whether node (number, submodel) exists.")
       .def(
           "get_type",
-          [](Nodes &self, int node_num) {
+          [](Nodes &self, NodeNum node_num) {
             return static_cast<NodeType>(self.get_type(node_num));
           },
           "node_num"_a, "Get the type of a node (DIFFUSIVE or BOUNDARY).")
       .def(
+          "get_type",
+          [](Nodes &self, NodeNum node_num, SubmodelId submodel) {
+            return static_cast<NodeType>(self.get_type(node_num, submodel));
+          },
+          "node_num"_a, "submodel"_a,
+          "Get the type of a node of a submodel (DIFFUSIVE or BOUNDARY).")
+      .def(
           "set_type",
-          [](Nodes &self, int node_num, NodeType node_type) {
+          [](Nodes &self, NodeNum node_num, NodeType node_type) {
             return self.set_type(node_num, static_cast<char>(node_type));
           },
           "node_num"_a, "node_type"_a,
           "Set the type of a node (DIFFUSIVE or BOUNDARY). The node moves to "
           "the other block, which reorders every node and coupling once; for "
           "many nodes use set_types.")
-      .def("get_T", &Nodes::get_T, "node_num"_a,
-           "Get temperature [K] of a node.")
-      .def("set_T", &Nodes::set_T, "node_num"_a, "value"_a,
-           "Set temperature [K] of a node.")
-      .def("get_C", &Nodes::get_C, "node_num"_a,
-           "Get thermal capacity [J/K] of a node.")
-      .def("set_C", &Nodes::set_C, "node_num"_a, "value"_a,
-           "Set thermal capacity [J/K] of a node.")
-      .def("get_qs", &Nodes::get_qs, "node_num"_a,
-           "Get solar heat load [W] of a node.")
-      .def("set_qs", &Nodes::set_qs, "node_num"_a, "value"_a,
-           "Set solar heat load [W] of a node.")
-      .def("get_qa", &Nodes::get_qa, "node_num"_a,
-           "Get albedo heat load [W] of a node.")
-      .def("set_qa", &Nodes::set_qa, "node_num"_a, "value"_a,
-           "Set albedo heat load [W] of a node.")
-      .def("get_qe", &Nodes::get_qe, "node_num"_a,
-           "Get Earth IR heat load [W] of a node.")
-      .def("set_qe", &Nodes::set_qe, "node_num"_a, "value"_a,
-           "Set Earth IR heat load [W] of a node.")
-      .def("get_qi", &Nodes::get_qi, "node_num"_a,
-           "Get internal dissipation heat load [W] of a node.")
-      .def("set_qi", &Nodes::set_qi, "node_num"_a, "value"_a,
-           "Set internal dissipation heat load [W] of a node.")
-      .def("get_qr", &Nodes::get_qr, "node_num"_a,
-           "Get other (residual) heat load [W] of a node.")
-      .def("set_qr", &Nodes::set_qr, "node_num"_a, "value"_a,
-           "Set other (residual) heat load [W] of a node.")
-      .def("get_a", &Nodes::get_a, "node_num"_a, "Get area [m^2] of a node.")
-      .def("set_a", &Nodes::set_a, "node_num"_a, "value"_a,
-           "Set area [m^2] of a node.")
-      .def("get_fx", &Nodes::get_fx, "node_num"_a,
-           "Get X coordinate [m] of a node.")
-      .def("set_fx", &Nodes::set_fx, "node_num"_a, "value"_a,
-           "Set X coordinate [m] of a node.")
-      .def("get_fy", &Nodes::get_fy, "node_num"_a,
-           "Get Y coordinate [m] of a node.")
-      .def("set_fy", &Nodes::set_fy, "node_num"_a, "value"_a,
-           "Set Y coordinate [m] of a node.")
-      .def("get_fz", &Nodes::get_fz, "node_num"_a,
-           "Get Z coordinate [m] of a node.")
-      .def("set_fz", &Nodes::set_fz, "node_num"_a, "value"_a,
-           "Set Z coordinate [m] of a node.")
-      .def("get_eps", &Nodes::get_eps, "node_num"_a,
-           "Get IR emissivity [-] of a node.")
-      .def("set_eps", &Nodes::set_eps, "node_num"_a, "value"_a,
-           "Set IR emissivity [-] of a node.")
-      .def("get_aph", &Nodes::get_aph, "node_num"_a,
-           "Get solar absorptivity [-] of a node.")
-      .def("set_aph", &Nodes::set_aph, "node_num"_a, "value"_a,
-           "Set solar absorptivity [-] of a node.")
-      .def("get_literal_C", &Nodes::get_literal_C, "node_num"_a,
+      .def(
+          "set_type",
+          [](Nodes &self, NodeNum node_num, NodeType node_type,
+             SubmodelId submodel) {
+            return self.set_type(node_num, static_cast<char>(node_type),
+                                 submodel);
+          },
+          "node_num"_a, "node_type"_a, "submodel"_a,
+          "Set the type of a node of a submodel (DIFFUSIVE or BOUNDARY).")
+      .def("add_submodel", &Nodes::add_submodel, "name"_a,
+           "Add an empty submodel and return its id. Names are "
+           "case-insensitive and stored in lower case; they start with a "
+           "letter and hold only letters, digits and '_'.")
+      .def("rename_submodel", &Nodes::rename_submodel, "submodel"_a, "name"_a,
+           "Rename a submodel; its id and nodes stay.")
+      .def("remove_submodel", &Nodes::remove_submodel, "submodel"_a,
+           "Remove a submodel with all its nodes and their couplings.")
+      .def("submodel_id", &Nodes::submodel_id, "name"_a,
+           "The id of a submodel name (any case), or None; 'root' gives 0.")
+      .def("submodel_name", &Nodes::submodel_name, "submodel"_a,
+           "The stored (lower-case) name of a submodel.")
+      .def("submodel_ids", &Nodes::submodel_ids,
+           "Every existing submodel id, ROOT (0) first.")
+      .def("has_submodel_nodes", &Nodes::has_submodel_nodes,
+           "Whether any node belongs to a submodel other than ROOT.")
+      .def("get_node_num_sm_from_idx", &Nodes::get_node_num_sm_from_idx,
+           "idx"_a,
+           "The (number, submodel) of the node at an internal index, or "
+           "None for a bad index.")
+      .def("node_label_from_idx", &Nodes::node_label_from_idx, "idx"_a,
+           "The node at an internal index as text: '12' for a ROOT node, "
+           "'panel:12' for one of submodel 'panel'.")
+      .def("node_keys", &Nodes::node_keys,
+           "The 64-bit key of every node, in internal order (see node_key).")
+      .def("node_numbers_sm", &Nodes::node_numbers_sm,
+           "The numbers and the submodels of every node, in internal order "
+           "(node_numbers refuses a model with nodes in submodels).")
+      .def("get_T", nb::overload_cast<NodeNum>(&Nodes::get_T),
+           "node_num"_a, "Get temperature [K] of a node.")
+      .def("get_T",
+           nb::overload_cast<NodeNum, SubmodelId>(&Nodes::get_T),
+           "node_num"_a, "submodel"_a, "Get temperature [K] of a node, for a node of a submodel.")
+      .def("set_T",
+           nb::overload_cast<NodeNum, double>(&Nodes::set_T),
+           "node_num"_a, "value"_a, "Set temperature [K] of a node.")
+      .def("set_T",
+           nb::overload_cast<NodeNum, double, SubmodelId>(&Nodes::set_T),
+           "node_num"_a, "value"_a, "submodel"_a, "Set temperature [K] of a node, for a node of a submodel.")
+      .def("get_C", nb::overload_cast<NodeNum>(&Nodes::get_C),
+           "node_num"_a, "Get thermal capacity [J/K] of a node.")
+      .def("get_C",
+           nb::overload_cast<NodeNum, SubmodelId>(&Nodes::get_C),
+           "node_num"_a, "submodel"_a, "Get thermal capacity [J/K] of a node, for a node of a submodel.")
+      .def("set_C",
+           nb::overload_cast<NodeNum, double>(&Nodes::set_C),
+           "node_num"_a, "value"_a, "Set thermal capacity [J/K] of a node.")
+      .def("set_C",
+           nb::overload_cast<NodeNum, double, SubmodelId>(&Nodes::set_C),
+           "node_num"_a, "value"_a, "submodel"_a, "Set thermal capacity [J/K] of a node, for a node of a submodel.")
+      .def("get_qs", nb::overload_cast<NodeNum>(&Nodes::get_qs),
+           "node_num"_a, "Get solar heat load [W] of a node.")
+      .def("get_qs",
+           nb::overload_cast<NodeNum, SubmodelId>(&Nodes::get_qs),
+           "node_num"_a, "submodel"_a, "Get solar heat load [W] of a node, for a node of a submodel.")
+      .def("set_qs",
+           nb::overload_cast<NodeNum, double>(&Nodes::set_qs),
+           "node_num"_a, "value"_a, "Set solar heat load [W] of a node.")
+      .def("set_qs",
+           nb::overload_cast<NodeNum, double, SubmodelId>(&Nodes::set_qs),
+           "node_num"_a, "value"_a, "submodel"_a, "Set solar heat load [W] of a node, for a node of a submodel.")
+      .def("get_qa", nb::overload_cast<NodeNum>(&Nodes::get_qa),
+           "node_num"_a, "Get albedo heat load [W] of a node.")
+      .def("get_qa",
+           nb::overload_cast<NodeNum, SubmodelId>(&Nodes::get_qa),
+           "node_num"_a, "submodel"_a, "Get albedo heat load [W] of a node, for a node of a submodel.")
+      .def("set_qa",
+           nb::overload_cast<NodeNum, double>(&Nodes::set_qa),
+           "node_num"_a, "value"_a, "Set albedo heat load [W] of a node.")
+      .def("set_qa",
+           nb::overload_cast<NodeNum, double, SubmodelId>(&Nodes::set_qa),
+           "node_num"_a, "value"_a, "submodel"_a, "Set albedo heat load [W] of a node, for a node of a submodel.")
+      .def("get_qe", nb::overload_cast<NodeNum>(&Nodes::get_qe),
+           "node_num"_a, "Get Earth IR heat load [W] of a node.")
+      .def("get_qe",
+           nb::overload_cast<NodeNum, SubmodelId>(&Nodes::get_qe),
+           "node_num"_a, "submodel"_a, "Get Earth IR heat load [W] of a node, for a node of a submodel.")
+      .def("set_qe",
+           nb::overload_cast<NodeNum, double>(&Nodes::set_qe),
+           "node_num"_a, "value"_a, "Set Earth IR heat load [W] of a node.")
+      .def("set_qe",
+           nb::overload_cast<NodeNum, double, SubmodelId>(&Nodes::set_qe),
+           "node_num"_a, "value"_a, "submodel"_a, "Set Earth IR heat load [W] of a node, for a node of a submodel.")
+      .def("get_qi", nb::overload_cast<NodeNum>(&Nodes::get_qi),
+           "node_num"_a, "Get internal dissipation heat load [W] of a node.")
+      .def("get_qi",
+           nb::overload_cast<NodeNum, SubmodelId>(&Nodes::get_qi),
+           "node_num"_a, "submodel"_a, "Get internal dissipation heat load [W] of a node, for a node of a submodel.")
+      .def("set_qi",
+           nb::overload_cast<NodeNum, double>(&Nodes::set_qi),
+           "node_num"_a, "value"_a, "Set internal dissipation heat load [W] of a node.")
+      .def("set_qi",
+           nb::overload_cast<NodeNum, double, SubmodelId>(&Nodes::set_qi),
+           "node_num"_a, "value"_a, "submodel"_a, "Set internal dissipation heat load [W] of a node, for a node of a submodel.")
+      .def("get_qr", nb::overload_cast<NodeNum>(&Nodes::get_qr),
+           "node_num"_a, "Get other (residual) heat load [W] of a node.")
+      .def("get_qr",
+           nb::overload_cast<NodeNum, SubmodelId>(&Nodes::get_qr),
+           "node_num"_a, "submodel"_a, "Get other (residual) heat load [W] of a node, for a node of a submodel.")
+      .def("set_qr",
+           nb::overload_cast<NodeNum, double>(&Nodes::set_qr),
+           "node_num"_a, "value"_a, "Set other (residual) heat load [W] of a node.")
+      .def("set_qr",
+           nb::overload_cast<NodeNum, double, SubmodelId>(&Nodes::set_qr),
+           "node_num"_a, "value"_a, "submodel"_a, "Set other (residual) heat load [W] of a node, for a node of a submodel.")
+      .def("get_a", nb::overload_cast<NodeNum>(&Nodes::get_a),
+           "node_num"_a, "Get area [m^2] of a node.")
+      .def("get_a",
+           nb::overload_cast<NodeNum, SubmodelId>(&Nodes::get_a),
+           "node_num"_a, "submodel"_a, "Get area [m^2] of a node, for a node of a submodel.")
+      .def("set_a",
+           nb::overload_cast<NodeNum, double>(&Nodes::set_a),
+           "node_num"_a, "value"_a, "Set area [m^2] of a node.")
+      .def("set_a",
+           nb::overload_cast<NodeNum, double, SubmodelId>(&Nodes::set_a),
+           "node_num"_a, "value"_a, "submodel"_a, "Set area [m^2] of a node, for a node of a submodel.")
+      .def("get_fx", nb::overload_cast<NodeNum>(&Nodes::get_fx),
+           "node_num"_a, "Get X coordinate [m] of a node.")
+      .def("get_fx",
+           nb::overload_cast<NodeNum, SubmodelId>(&Nodes::get_fx),
+           "node_num"_a, "submodel"_a, "Get X coordinate [m] of a node, for a node of a submodel.")
+      .def("set_fx",
+           nb::overload_cast<NodeNum, double>(&Nodes::set_fx),
+           "node_num"_a, "value"_a, "Set X coordinate [m] of a node.")
+      .def("set_fx",
+           nb::overload_cast<NodeNum, double, SubmodelId>(&Nodes::set_fx),
+           "node_num"_a, "value"_a, "submodel"_a, "Set X coordinate [m] of a node, for a node of a submodel.")
+      .def("get_fy", nb::overload_cast<NodeNum>(&Nodes::get_fy),
+           "node_num"_a, "Get Y coordinate [m] of a node.")
+      .def("get_fy",
+           nb::overload_cast<NodeNum, SubmodelId>(&Nodes::get_fy),
+           "node_num"_a, "submodel"_a, "Get Y coordinate [m] of a node, for a node of a submodel.")
+      .def("set_fy",
+           nb::overload_cast<NodeNum, double>(&Nodes::set_fy),
+           "node_num"_a, "value"_a, "Set Y coordinate [m] of a node.")
+      .def("set_fy",
+           nb::overload_cast<NodeNum, double, SubmodelId>(&Nodes::set_fy),
+           "node_num"_a, "value"_a, "submodel"_a, "Set Y coordinate [m] of a node, for a node of a submodel.")
+      .def("get_fz", nb::overload_cast<NodeNum>(&Nodes::get_fz),
+           "node_num"_a, "Get Z coordinate [m] of a node.")
+      .def("get_fz",
+           nb::overload_cast<NodeNum, SubmodelId>(&Nodes::get_fz),
+           "node_num"_a, "submodel"_a, "Get Z coordinate [m] of a node, for a node of a submodel.")
+      .def("set_fz",
+           nb::overload_cast<NodeNum, double>(&Nodes::set_fz),
+           "node_num"_a, "value"_a, "Set Z coordinate [m] of a node.")
+      .def("set_fz",
+           nb::overload_cast<NodeNum, double, SubmodelId>(&Nodes::set_fz),
+           "node_num"_a, "value"_a, "submodel"_a, "Set Z coordinate [m] of a node, for a node of a submodel.")
+      .def("get_eps", nb::overload_cast<NodeNum>(&Nodes::get_eps),
+           "node_num"_a, "Get IR emissivity [-] of a node.")
+      .def("get_eps",
+           nb::overload_cast<NodeNum, SubmodelId>(&Nodes::get_eps),
+           "node_num"_a, "submodel"_a, "Get IR emissivity [-] of a node, for a node of a submodel.")
+      .def("set_eps",
+           nb::overload_cast<NodeNum, double>(&Nodes::set_eps),
+           "node_num"_a, "value"_a, "Set IR emissivity [-] of a node.")
+      .def("set_eps",
+           nb::overload_cast<NodeNum, double, SubmodelId>(&Nodes::set_eps),
+           "node_num"_a, "value"_a, "submodel"_a, "Set IR emissivity [-] of a node, for a node of a submodel.")
+      .def("get_aph", nb::overload_cast<NodeNum>(&Nodes::get_aph),
+           "node_num"_a, "Get solar absorptivity [-] of a node.")
+      .def("get_aph",
+           nb::overload_cast<NodeNum, SubmodelId>(&Nodes::get_aph),
+           "node_num"_a, "submodel"_a, "Get solar absorptivity [-] of a node, for a node of a submodel.")
+      .def("set_aph",
+           nb::overload_cast<NodeNum, double>(&Nodes::set_aph),
+           "node_num"_a, "value"_a, "Set solar absorptivity [-] of a node.")
+      .def("set_aph",
+           nb::overload_cast<NodeNum, double, SubmodelId>(&Nodes::set_aph),
+           "node_num"_a, "value"_a, "submodel"_a, "Set solar absorptivity [-] of a node, for a node of a submodel.")
+      .def("get_literal_C",
+           nb::overload_cast<NodeNum>(&Nodes::get_literal_C, nb::const_),
+           "node_num"_a,
            "Get literal (formula) representation of thermal capacity.")
-      .def("set_literal_C", &Nodes::set_literal_C, "node_num"_a, "literal"_a,
+      .def("get_literal_C",
+           nb::overload_cast<NodeNum, SubmodelId>(&Nodes::get_literal_C,
+                                                  nb::const_),
+           "node_num"_a, "submodel"_a,
+           "Get literal representation of thermal capacity, for a node of a "
+           "submodel.")
+      .def("set_literal_C",
+           nb::overload_cast<NodeNum, const std::string &>(
+               &Nodes::set_literal_C),
+           "node_num"_a, "literal"_a,
            "Set literal (formula) representation of thermal capacity.")
-      .def("get_idx_from_node_num", &Nodes::get_idx_from_node_num, "node_num"_a,
+      .def("set_literal_C",
+           nb::overload_cast<NodeNum, const std::string &, SubmodelId>(
+               &Nodes::set_literal_C),
+           "node_num"_a, "literal"_a, "submodel"_a,
+           "Set literal representation of thermal capacity, for a node of a "
+           "submodel.")
+      .def("get_idx_from_node_num",
+           nb::overload_cast<NodeNum>(&Nodes::get_idx_from_node_num,
+                                      nb::const_),
+           "node_num"_a,
            "Get internal index from user node number, or None if not found.")
+      .def("get_idx_from_node_num",
+           nb::overload_cast<NodeNum, SubmodelId>(&Nodes::get_idx_from_node_num,
+                                                  nb::const_),
+           "node_num"_a, "submodel"_a,
+           "Get internal index of node (number, submodel), or None.")
       .def("get_node_num_from_idx", &Nodes::get_node_num_from_idx, "idx"_a,
            "Get user node number from internal index, or None if invalid.")
-      .def("get_node_from_node_num", &Nodes::get_node_from_node_num,
+      .def("get_node_from_node_num",
+           nb::overload_cast<NodeNum>(&Nodes::get_node_from_node_num),
            nb::rv_policy::move, "node_num"_a,
            "Get a Node object by user node number.")
+      .def("get_node_from_node_num",
+           nb::overload_cast<NodeNum, SubmodelId>(&Nodes::get_node_from_node_num),
+           nb::rv_policy::move, "node_num"_a, "submodel"_a,
+           "Get a Node object of node (number, submodel).")
       .def("get_node_from_idx", &Nodes::get_node_from_idx, nb::rv_policy::move,
            "idx"_a, "Get a Node object by internal index.")
       .def_prop_ro("num_nodes", &Nodes::get_num_nodes, "Total number of nodes.")
@@ -317,6 +498,7 @@ inline void Nodes_b(nb::module_ &m) {
 
 inline void register_nodes(nb::module_ &m) {
   register_bulk_types(m);
+  register_submodels(m);
   Node_b(m);
   Nodes_b(m);
 }

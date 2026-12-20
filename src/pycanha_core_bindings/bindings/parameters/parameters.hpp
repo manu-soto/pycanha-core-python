@@ -27,6 +27,7 @@
 
 #include "bindings/parameters/python_formulas.hpp"
 #include "bindings/tmm/bulk.hpp"
+#include "bindings/tmm/submodels.hpp"
 #include "bindings/utils/value_eq.hpp"
 #include "pycanha-core/parameters/entity.hpp"
 #include "pycanha-core/parameters/formula.hpp"
@@ -395,10 +396,18 @@ inline void register_entities(nb::module_ &m) {
           [](const Entity &self) { return Entity::Hash{}(self); },
           "Hash consistent with ==: the network, the type and the nodes.")
       // ── Static factory methods ──────────────────────────────────────
-      .def_static("make", &Entity::make, "network"_a, "type"_a,
-                  "node_1"_a = Entity::invalid_node,
-                  "node_2"_a = Entity::invalid_node, nb::keep_alive<0, 1>(),
-                  "Create an entity from type and node numbers.")
+      .def_static("make",
+                  nb::overload_cast<ThermalNetwork &, EntityType, NodeNum, NodeNum>(
+                      &Entity::make),
+                  "network"_a, "type"_a, "node_1"_a = Entity::invalid_node,
+                  "node_2"_a = Entity::invalid_node, nb::keep_alive<0, 1>(), "Create an entity from type and node numbers.")
+      .def_static("make",
+                  nb::overload_cast<ThermalNetwork &, EntityType, NodeNum, NodeNum,
+                                    SubmodelId, SubmodelId>(&Entity::make),
+                  "network"_a, "type"_a, "node_1"_a, "node_2"_a, "submodel_1"_a,
+                  "submodel_2"_a, nb::keep_alive<0, 1>(),
+                  "Create an entity of nodes of any submodels (node_2 and submodel_2 are "
+                  "ignored for a one-node type).")
       .def_static(
           "from_string",
           [](ThermalNetwork &network, const std::string &text) {
@@ -411,32 +420,80 @@ inline void register_entities(nb::module_ &m) {
                   "network"_a, "symbol"_a, nb::keep_alive<0, 1>(),
                   "Parse an entity from internal symbol format.")
       // Short-name convenience factories
-      .def_static("t", &Entity::t, "network"_a, "node"_a,
-                  nb::keep_alive<0, 1>(),
-                  "Create a temperature entity for a node.")
-      .def_static("c", &Entity::c, "network"_a, "node"_a,
-                  nb::keep_alive<0, 1>(),
-                  "Create a thermal capacity entity for a node.")
-      .def_static("qs", &Entity::qs, "network"_a, "node"_a,
-                  nb::keep_alive<0, 1>(),
-                  "Create a solar heat load entity for a node.")
-      .def_static("qa", &Entity::qa, "network"_a, "node"_a,
-                  nb::keep_alive<0, 1>(),
-                  "Create an albedo heat load entity for a node.")
-      .def_static("qe", &Entity::qe, "network"_a, "node"_a,
-                  nb::keep_alive<0, 1>(),
-                  "Create an Earth IR heat load entity for a node.")
-      .def_static("qi", &Entity::qi, "network"_a, "node"_a,
-                  nb::keep_alive<0, 1>(),
-                  "Create an internal heat load entity for a node.")
-      .def_static("qr", &Entity::qr, "network"_a, "node"_a,
-                  nb::keep_alive<0, 1>(),
-                  "Create an other heat load entity for a node.")
-      .def_static("gl", &Entity::gl, "network"_a, "node_1"_a, "node_2"_a,
-                  nb::keep_alive<0, 1>(),
+      .def_static("t",
+                  nb::overload_cast<ThermalNetwork &, NodeNum>(&Entity::t),
+                  "network"_a, "node"_a, nb::keep_alive<0, 1>(), "Create a temperature entity for a node.")
+      .def_static("t",
+                  nb::overload_cast<ThermalNetwork &, NodeNum, SubmodelId>(
+                      &Entity::t),
+                  "network"_a, "node"_a, "submodel"_a, nb::keep_alive<0, 1>(),
+                  "Create a temperature entity for a node of a submodel.")
+      .def_static("c",
+                  nb::overload_cast<ThermalNetwork &, NodeNum>(&Entity::c),
+                  "network"_a, "node"_a, nb::keep_alive<0, 1>(), "Create a thermal capacity entity for a node.")
+      .def_static("c",
+                  nb::overload_cast<ThermalNetwork &, NodeNum, SubmodelId>(
+                      &Entity::c),
+                  "network"_a, "node"_a, "submodel"_a, nb::keep_alive<0, 1>(),
+                  "Create a thermal capacity entity for a node of a submodel.")
+      .def_static("qs",
+                  nb::overload_cast<ThermalNetwork &, NodeNum>(&Entity::qs),
+                  "network"_a, "node"_a, nb::keep_alive<0, 1>(), "Create a solar heat load entity for a node.")
+      .def_static("qs",
+                  nb::overload_cast<ThermalNetwork &, NodeNum, SubmodelId>(
+                      &Entity::qs),
+                  "network"_a, "node"_a, "submodel"_a, nb::keep_alive<0, 1>(),
+                  "Create a solar heat load entity for a node of a submodel.")
+      .def_static("qa",
+                  nb::overload_cast<ThermalNetwork &, NodeNum>(&Entity::qa),
+                  "network"_a, "node"_a, nb::keep_alive<0, 1>(), "Create an albedo heat load entity for a node.")
+      .def_static("qa",
+                  nb::overload_cast<ThermalNetwork &, NodeNum, SubmodelId>(
+                      &Entity::qa),
+                  "network"_a, "node"_a, "submodel"_a, nb::keep_alive<0, 1>(),
+                  "Create an albedo heat load entity for a node of a submodel.")
+      .def_static("qe",
+                  nb::overload_cast<ThermalNetwork &, NodeNum>(&Entity::qe),
+                  "network"_a, "node"_a, nb::keep_alive<0, 1>(), "Create an Earth IR heat load entity for a node.")
+      .def_static("qe",
+                  nb::overload_cast<ThermalNetwork &, NodeNum, SubmodelId>(
+                      &Entity::qe),
+                  "network"_a, "node"_a, "submodel"_a, nb::keep_alive<0, 1>(),
+                  "Create an Earth IR heat load entity for a node of a submodel.")
+      .def_static("qi",
+                  nb::overload_cast<ThermalNetwork &, NodeNum>(&Entity::qi),
+                  "network"_a, "node"_a, nb::keep_alive<0, 1>(), "Create an internal heat load entity for a node.")
+      .def_static("qi",
+                  nb::overload_cast<ThermalNetwork &, NodeNum, SubmodelId>(
+                      &Entity::qi),
+                  "network"_a, "node"_a, "submodel"_a, nb::keep_alive<0, 1>(),
+                  "Create an internal heat load entity for a node of a submodel.")
+      .def_static("qr",
+                  nb::overload_cast<ThermalNetwork &, NodeNum>(&Entity::qr),
+                  "network"_a, "node"_a, nb::keep_alive<0, 1>(), "Create an other heat load entity for a node.")
+      .def_static("qr",
+                  nb::overload_cast<ThermalNetwork &, NodeNum, SubmodelId>(
+                      &Entity::qr),
+                  "network"_a, "node"_a, "submodel"_a, nb::keep_alive<0, 1>(),
+                  "Create an other heat load entity for a node of a submodel.")
+      .def_static("gl",
+                  nb::overload_cast<ThermalNetwork &, NodeNum, NodeNum>(&Entity::gl),
+                  "network"_a, "node_1"_a, "node_2"_a, nb::keep_alive<0, 1>(),
                   "Create a conductive coupling entity.")
-      .def_static("gr", &Entity::gr, "network"_a, "node_1"_a, "node_2"_a,
-                  nb::keep_alive<0, 1>(), "Create a radiative coupling entity.")
+      .def_static("gl",
+                  nb::overload_cast<ThermalNetwork &, NodeNum, NodeNum, SubmodelId,
+                                    SubmodelId>(&Entity::gl),
+                  "network"_a, "node_1"_a, "node_2"_a, "submodel_1"_a, "submodel_2"_a,
+                  nb::keep_alive<0, 1>(), "Create a conductive coupling entity between nodes of any submodels.")
+      .def_static("gr",
+                  nb::overload_cast<ThermalNetwork &, NodeNum, NodeNum>(&Entity::gr),
+                  "network"_a, "node_1"_a, "node_2"_a, nb::keep_alive<0, 1>(),
+                  "Create a radiative coupling entity.")
+      .def_static("gr",
+                  nb::overload_cast<ThermalNetwork &, NodeNum, NodeNum, SubmodelId,
+                                    SubmodelId>(&Entity::gr),
+                  "network"_a, "node_1"_a, "node_2"_a, "submodel_1"_a, "submodel_2"_a,
+                  nb::keep_alive<0, 1>(), "Create a radiative coupling entity between nodes of any submodels.")
       .def_static("gf", &Entity::gf, "network"_a, "upstream"_a,
                   "downstream"_a, nb::keep_alive<0, 1>(),
                   "Create a one-way coupling entity; the order of the nodes "
