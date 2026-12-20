@@ -42,7 +42,7 @@ def test_registry() -> None:
     assert model.nodes.has_submodel_nodes()
     model.rename_submodel(box, "cabinet")
     assert model.submodel_id("cabinet") == box
-    with pytest.raises(ValueError, match="submodel"):
+    with pytest.raises(ValueError, match="(?i)submodel"):
         model.add_submodel("panel")
 
 
@@ -85,15 +85,14 @@ def test_couplings_between_submodels() -> None:
     assert model.radiative_couplings.get_coupling_value(2, 2, box, panel) == pytest.approx(0.1)
     conductive.set_coupling_value(1, 1, 0.4, panel, box)
     assert conductive.get_coupling_value(1, 1, panel, box) == pytest.approx(0.4)
-    seen = set()
+    seen = {}
     matrices = conductive.matrices()
     nodes = model.nodes
     for k in range(matrices.num_total_couplings):
         idx1, idx2, value = matrices.get_idxs_and_coupling_value_from_coupling_idx(k)
-        seen.add(
-            (frozenset((nodes.node_label_from_idx(idx1), nodes.node_label_from_idx(idx2))), value)
-        )
-    assert (frozenset(("panel:1", "box:1")), pytest.approx(0.4)) in seen
+        labels = frozenset((nodes.node_label_from_idx(idx1), nodes.node_label_from_idx(idx2)))
+        seen[labels] = value
+    assert seen[frozenset(("panel:1", "box:1"))] == pytest.approx(0.4)
     first, second, values, sub_1, sub_2 = conductive.to_arrays_sm()
     rows = {
         frozenset(((int(s1), int(n1)), (int(s2), int(n2)))): float(v)

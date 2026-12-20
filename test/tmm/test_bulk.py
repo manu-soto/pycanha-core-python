@@ -42,13 +42,17 @@ class TestAddNodes:
         assert report.accepted == 10
         assert model.nodes.num_nodes == 10
 
-    def test_out_of_range_numbers_are_rejected_not_wrapped(self):
+    def test_wide_numbers_are_kept_not_wrapped(self):
         model = tmm.ThermalMathematicalModel("range")
         report = model.add_nodes(np.array([1, 2**32 + 1], dtype=np.int64))
-        assert report.accepted == 0
-        assert report.rejected == 2
-        assert "int32" in report.first_rejections[0]
-        assert model.nodes.num_nodes == 0
+        assert report.accepted == 2
+        assert list(model.nodes.node_numbers()) == [1, 2**32 + 1]
+
+    def test_numbers_outside_the_node_range_are_rejected(self):
+        model = tmm.ThermalMathematicalModel("range")
+        report = model.add_nodes(np.array([1, tmm.MAX_NODE_NUM + 1], dtype=np.int64))
+        assert report.rejected >= 1
+        assert not model.nodes.is_node(tmm.MAX_NODE_NUM + 1)
 
     def test_duplicates_are_rejected_and_reported(self):
         model = _model_with_nodes([1, 2, 3])

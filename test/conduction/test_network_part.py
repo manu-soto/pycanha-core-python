@@ -28,7 +28,7 @@ class TestNetworkPart:
         part = cond.build_network_part(_plate_item(), gmm.CoordinateTransformation())
         assert len(part.node_numbers) == 12
         np.testing.assert_array_equal(part.node_numbers, np.arange(1, 13))
-        assert part.node_numbers.dtype == np.int32
+        assert part.node_numbers.dtype == np.int64
         assert not part.thermal_capacity.flags.writeable
         # rho * c * t over the whole unit plate.
         assert part.thermal_capacity.sum() == pytest.approx(2700.0 * 900.0 * 0.002)

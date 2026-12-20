@@ -75,15 +75,19 @@ class TestOneWayCouplings:
         stored = sorted(zip(upstream.tolist(), downstream.tolist(), values.tolist()))
         assert stored == sorted([(INLET, 1, FLOW), (1, 2, FLOW), (2, 1, 0.75)])
 
-    def test_a_number_outside_int32_rejects_the_call(self):
+    def test_a_wide_unknown_number_is_rejected_not_wrapped(self):
+        """2**32 + 1 would wrap to node 1 in int32; it is an unknown node, so (1, 2) is untouched."""
         model = make_chain(2)
+        before = model.one_way_couplings.get_coupling_value(1, 2)
         report = model.one_way_couplings.add_couplings(
-            np.array([2, 2**40], dtype=np.int64),
-            np.array([1, 1], dtype=np.int64),
+            np.array([2, 2**32 + 1], dtype=np.int64),
+            np.array([1, 2], dtype=np.int64),
             np.array([0.5, 0.5]),
         )
-        assert report.rejected == 2
-        assert not model.one_way_couplings.coupling_exists(2, 1)
+        assert report.accepted == 1
+        assert report.rejected == 1
+        assert model.one_way_couplings.coupling_exists(2, 1)
+        assert model.one_way_couplings.get_coupling_value(1, 2) == before
 
     def test_structure_versions(self):
         model = make_chain(2)
