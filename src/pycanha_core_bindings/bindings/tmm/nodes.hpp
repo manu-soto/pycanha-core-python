@@ -51,6 +51,9 @@ inline void Node_b(nb::module_ &m) {
       .def(nb::init<const Node &>(), "other"_a, "Copy constructor.")
       .def_prop_rw("node_num", &Node::get_node_num, &Node::set_node_num,
                    "User-assigned node number.")
+      .def_prop_ro("submodel", &Node::get_submodel,
+                   "Submodel id of an associated node (0 = root); 0 for a "
+                   "standalone one.")
       .def_prop_rw(
           "type",
           [](Node &self) { return static_cast<NodeType>(self.get_type()); },

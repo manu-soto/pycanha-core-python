@@ -166,3 +166,82 @@ def test_a_submodel_id_out_of_range_is_refused() -> None:
         model.nodes.get_T(1, 40000)
     with pytest.raises(TypeError):
         model.nodes.get_T(1, -1)
+
+
+def test_flattened_copy_with_offsets() -> None:
+    model, panel, box = _model()
+    copy, mapping = model.flattened([panel, box], [100, 200], "flat")
+    assert copy.nodes.is_node(1)
+    for number in (101, 102, 201, 202):
+        assert copy.nodes.is_node(number)
+    assert copy.nodes.get_T(102) == pytest.approx(302.0)
+    assert mapping.numbers == [101, 102, 201, 202]
+    assert model.nodes.is_node(2, box)
+
+
+def test_copy_keeps_the_submodels() -> None:
+    model, panel, box = _model()
+    copy = model.copy()
+    assert copy.name == "submodels_copy"
+    assert copy.submodel_ids() == [0, 1, 2]
+    assert copy.nodes.get_T(2, box) == pytest.approx(282.0)
+    assert copy.conductive_couplings.get_coupling_value(1, 1, panel, box) == pytest.approx(0.25)
+    copy.nodes.set_T(1, 400.0, panel)
+    assert model.nodes.get_T(1, panel) == pytest.approx(301.0)
+
+
+def test_a_node_knows_its_submodel() -> None:
+    model, panel, _box = _model()
+    assert model.nodes.get_node_from_node_num(2, panel).submodel == panel
+    assert model.nodes.get_node_from_node_num(1).submodel == ROOT
+    assert tmm.Node(7).submodel == ROOT
+
+
+def test_thermal_model_flatten_copy_and_back() -> None:
+    model = tmm.ThermalModel("whole")
+    panel = model.tmm.add_submodel("panel")
+    node = tmm.Node(1)
+    node.T = 310.0
+    model.tmm.add_node(node, panel)
+    model.tmm.add_node(1)
+    copy = model.copy("other")
+    assert copy.name == "other"
+    assert copy.tmm.nodes.is_node(1, panel)
+    flat, mapping = model.flattened([panel], [100])
+    assert flat.tmm.nodes.get_T(101) == pytest.approx(310.0)
+    assert model.tmm.nodes.has_submodel_nodes()
+    mapping = model.flatten([panel], [100])
+    assert not model.tmm.nodes.has_submodel_nodes()
+    model.unflatten(mapping)
+    assert model.tmm.nodes.get_T(1, panel) == pytest.approx(310.0)
+
+
+def test_data_model_columns_of_submodels() -> None:
+    data = tmm.DataModel([1, 1, 2], [0, 1, 1], ["root", "panel"])
+    assert data.node_numbers == [1, 1, 2]
+    assert data.node_submodels == [0, 1, 1]
+    assert data.submodel_names == ["root", "panel"]
+    data.set_node_numbers([3], [2], ["root", "", "box"])
+    assert data.node_submodels == [2]
+    with pytest.raises(ValueError):
+        tmm.DataModel([1, 2], [0], ["root"])
+    with pytest.raises(ValueError):
+        tmm.DataModel([1], [3], ["root"])
+
+
+def test_transient_output_names_the_submodel_of_each_column() -> None:
+    model, panel, box = _model()
+    model.nodes.set_C(1, 5.0)
+    solver = pcc.solvers.transient.CrankNicolson(model)
+    settings = pcc.solvers.Settings()
+    settings.tolerance = 1e-8
+    settings.max_iterations = 100
+    solver.set_settings(settings)
+    solver.set_simulation_time(0.0, 100.0, 10.0, 50.0)
+    solver.initialize()
+    solver.solve()
+    output = solver.output_model
+    columns = list(zip(output.node_numbers, output.node_submodels, strict=True))
+    assert sorted(columns) == [(1, ROOT), (1, panel), (1, box), (2, panel), (2, box)]
+    assert output.submodel_names[panel] == "panel"
+    assert output.submodel_names[box] == "box"

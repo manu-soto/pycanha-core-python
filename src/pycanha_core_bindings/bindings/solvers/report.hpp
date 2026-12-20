@@ -12,6 +12,7 @@
 #include <nanobind/stl/vector.h>
 
 #include "bindings/solvers/settings.hpp"
+#include "bindings/tmm/submodels.hpp"
 #include "pycanha-core/solvers/model_changed_error.hpp"
 #include "pycanha-core/solvers/report.hpp"
 
@@ -70,7 +71,11 @@ inline void register_report(nb::module_ &m) {
       .def_ro("iterations", &NonConvergedStep::iterations, "Iterations done.")
       .def_ro("max_dT", &NonConvergedStep::max_dT,
               "Largest change of the last iteration [K].")
-      .def_ro("node", &NonConvergedStep::node, "Node number with that change.");
+      .def_ro("node", &NonConvergedStep::node, "Node number with that change.")
+      .def_ro("submodel", &NonConvergedStep::submodel,
+              "Submodel id of that node (0 = root).")
+      .def_ro("submodel_name", &NonConvergedStep::submodel_name,
+              "Name of that submodel at the time of the solve.");
 
   nb::class_<SolverReport> report(
       m, "SolverReport",

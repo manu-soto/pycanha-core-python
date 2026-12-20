@@ -384,7 +384,53 @@ inline void register_thermal_model(nb::module_ &m) {
            "Capacities are exact for the geometry; nothing is triangulated "
            "unless an item is cut. The node area is not set: see "
            "pycanha_core.conduction.assign_node_areas. Requires an empty tmm; "
-           "returns a TmmBuildReport. See pycanha_core.conduction.");
+           "returns a TmmBuildReport. See pycanha_core.conduction.")
+      .def("flatten", nb::overload_cast<>(&ThermalModel::flatten),
+           "Move every submodel node to ROOT, see "
+           "ThermalMathematicalModel.flatten. Returns the FlattenMapping that "
+           "unflatten takes.")
+      .def(
+          "flatten",
+          [](ThermalModel &self,
+             const std::vector<pycanha::SubmodelId> &submodels,
+             const std::vector<pycanha::NodeNum> &offsets) {
+            return self.flatten(submodels, offsets);
+          },
+          "submodels"_a, "offsets"_a,
+          "flatten with explicit offsets: node n of submodels[i] becomes "
+          "offsets[i] + n.")
+      .def("unflatten", &ThermalModel::unflatten, "mapping"_a,
+           "Return to its submodel every ROOT node whose number the mapping "
+           "lists, see ThermalMathematicalModel.unflatten.")
+      .def("copy", &ThermalModel::copy, "new_name"_a = nb::none(),
+           "with_thermal_data"_a = false,
+           "An independent copy of the model and its geometry, see "
+           "ThermalMathematicalModel.copy. The copy has no solvers and no "
+           "callbacks.")
+      .def(
+          "flattened",
+          [](const ThermalModel &self,
+             const std::optional<std::string> &new_name,
+             bool with_thermal_data) {
+            return self.flattened(new_name, with_thermal_data);
+          },
+          "new_name"_a = nb::none(), "with_thermal_data"_a = false,
+          "A flattened copy of the model and its geometry, and its "
+          "FlattenMapping; this model is not changed.")
+      .def(
+          "flattened",
+          [](const ThermalModel &self,
+             const std::vector<pycanha::SubmodelId> &submodels,
+             const std::vector<pycanha::NodeNum> &offsets,
+             const std::optional<std::string> &new_name,
+             bool with_thermal_data) {
+            return self.flattened(submodels, offsets, new_name,
+                                  with_thermal_data);
+          },
+          "submodels"_a, "offsets"_a, "new_name"_a = nb::none(),
+          "with_thermal_data"_a = false,
+          "A flattened copy with the offset of each submodel given, and its "
+          "FlattenMapping; this model is not changed.");
 }
 
 inline void register_thermal_mathematical_model(nb::module_ &m) {
@@ -620,6 +666,27 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
           "new_name"_a = nb::none(), "with_thermal_data"_a = false,
           "A flattened copy of the model and its FlattenMapping; this model "
           "is not changed.")
+      .def(
+          "flattened",
+          [](const ThermalMathematicalModel &self,
+             const std::vector<pycanha::SubmodelId> &submodels,
+             const std::vector<pycanha::NodeNum> &offsets,
+             const std::optional<std::string> &new_name,
+             bool with_thermal_data) {
+            return self.flattened(submodels, offsets, new_name,
+                                  with_thermal_data);
+          },
+          "submodels"_a, "offsets"_a, "new_name"_a = nb::none(),
+          "with_thermal_data"_a = false,
+          "A flattened copy with the offset of each submodel given (see "
+          "flatten) and its FlattenMapping; this model is not changed.")
+      .def("copy", &ThermalMathematicalModel::copy, "new_name"_a = nb::none(),
+           "with_thermal_data"_a = false,
+           "An independent copy of the model (name + '_copy' by default): "
+           "nodes, couplings, submodels, parameters, tables, expression "
+           "formulas and heater definitions; the thermal data only with "
+           "with_thermal_data. Callable formulas and solvers are not "
+           "copied.")
       .def(
           "add_conductive_coupling",
           [](ThermalMathematicalModel &self, pycanha::NodeNum node_1, pycanha::NodeNum node_2,

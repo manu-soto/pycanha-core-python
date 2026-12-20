@@ -13,6 +13,7 @@
 #include <nanobind/stl/string_view.h>
 #include <nanobind/stl/vector.h>
 
+#include "bindings/tmm/submodels.hpp"
 #include "pycanha-core/globals.hpp"
 #include "pycanha-core/io/esatan.hpp"
 #include "pycanha-core/thermaldata/data_model.hpp"
@@ -394,6 +395,14 @@ inline void register_thermaldata_types(nb::module_ &m) {
       .def(nb::init<>(), "Create an empty data model.")
       .def(nb::init<std::vector<Index>>(), "node_numbers"_a,
            "Create a data model for the given node-number ordering.")
+      .def(nb::init<std::vector<Index>, std::vector<pycanha::SubmodelId>,
+                    std::vector<std::string>>(),
+           "node_numbers"_a, "node_submodels"_a, "submodel_names"_a,
+           "Create a data model whose columns are nodes of submodels: the "
+           "submodel id of each column, and the name of each id "
+           "(submodel_names[id]; 'root' at 0, empty for an id no column "
+           "uses). Raises ValueError when the sizes differ or a column's id "
+           "has no name.")
       .def_prop_rw(
           "node_numbers",
           [](const DataModel &self) { return self.node_numbers(); },
@@ -401,6 +410,27 @@ inline void register_thermaldata_types(nb::module_ &m) {
             self.set_node_numbers(std::move(node_numbers));
           },
           "Node-number ordering used by the dense and sparse outputs.")
+      .def(
+          "set_node_numbers",
+          [](DataModel &self, std::vector<Index> node_numbers,
+             std::vector<pycanha::SubmodelId> node_submodels,
+             std::vector<std::string> submodel_names) {
+            self.set_node_numbers(std::move(node_numbers),
+                                  std::move(node_submodels),
+                                  std::move(submodel_names));
+          },
+          "node_numbers"_a, "node_submodels"_a, "submodel_names"_a,
+          "Label the columns with node numbers and submodels; see the "
+          "constructor for the arguments and their checks.")
+      .def_prop_ro(
+          "node_submodels",
+          [](const DataModel &self) { return self.node_submodels(); },
+          "The submodel id of each column (0 = root).")
+      .def_prop_ro(
+          "submodel_names",
+          [](const DataModel &self) { return self.submodel_names(); },
+          "The name of each submodel id as it was when the data were "
+          "stored: 'root' at 0, empty for an id no column uses.")
       .def_prop_ro("populated_attributes", &DataModel::populated_attributes,
                    "List the attributes that currently contain data.")
       .def_prop_ro(
