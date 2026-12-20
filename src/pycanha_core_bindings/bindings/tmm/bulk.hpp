@@ -19,6 +19,7 @@
 #include <nanobind/stl/vector.h>
 #include <spdlog/spdlog.h>
 
+#include "bindings/tmm/submodels.hpp"
 #include "bindings/utils/logger.hpp"
 #include "pycanha-core/tmm/bulk.hpp"
 #include "pycanha-core/tmm/node.hpp"
@@ -68,8 +69,12 @@ template <typename T>
 // parameter's dtype, and numpy wraps a value that does not fit: a node number
 // above 2^31 would silently become another node. So the int64 overloads are
 // registered first (nanobind tries exact dtypes before conversions, so int64
-// and every other dtype except int32 lands there) and narrow here, with a
-// range check.
+// and every other dtype except int32 lands there) and checked here: a node
+// number against pycanha-core's range, an index against int32.
+
+[[nodiscard]] inline bool fits_node_number(std::int64_t number) {
+  return number >= pycanha::MIN_NODE_NUM && number <= pycanha::MAX_NODE_NUM;
+}
 
 [[nodiscard]] inline bool fits_int32(std::int64_t number) {
   return number >= std::numeric_limits<std::int32_t>::min() &&
@@ -97,9 +102,10 @@ narrow_node_numbers(std::span<const std::int64_t> numbers, BulkReport &report,
   return narrowed;
 }
 
-// The entries of one or two 64-bit node-number arrays that fit NodeNum, with
-// their positions in the caller's arrays. An entry with a number outside the
-// int32 range cannot name a node, so it is treated as an unknown node: the
+// The entries of one or two 64-bit node-number arrays that are valid node
+// numbers, with their positions in the caller's arrays. An entry with a number
+// outside pycanha-core's node number range cannot name a node, so it is
+// treated as an unknown node: the
 // getters read NaN for it and the setters skip it, as the core does for any
 // unknown node.
 struct NarrowedEntries {
@@ -122,11 +128,11 @@ struct NarrowedEntries {
   }
   for (std::size_t entry = 0; entry < first.size(); ++entry) {
     const std::int64_t number_2 = pairs ? second[entry] : 0;
-    if (!fits_int32(first[entry]) || !fits_int32(number_2)) {
+    if (!fits_node_number(first[entry]) || !fits_node_number(number_2)) {
       entries.out_of_range.reject(
           "node number " +
-          std::to_string(fits_int32(first[entry]) ? number_2 : first[entry]) +
-          " is outside the int32 range");
+          std::to_string(fits_node_number(first[entry]) ? number_2 : first[entry]) +
+          " is outside the node number range");
       continue;
     }
     entries.first.push_back(static_cast<NodeNum>(first[entry]));
@@ -409,15 +415,6 @@ template <typename Class> void bind_bulk_couplings(nb::class_<Class> &cls) {
           "node_1"_a, "node_2"_a, nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(),
           coupling_get_values_doc)
       .def(
-          "get_values",
-          [](Class &self, const InArray<NodeNum> &node_1, const InArray<NodeNum> &node_2) {
-            std::vector<double> values(node_1.shape(0));
-            static_cast<void>(self.get_values(span_of(node_1), span_of(node_2), values));
-            return to_numpy(std::move(values));
-          },
-          "node_1"_a, "node_2"_a, nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(),
-          coupling_get_values_doc)
-      .def(
           "set_values",
           [](Class &self, const InArray<std::int64_t> &node_1, const InArray<std::int64_t> &node_2,
              const DoubleArray &values) {
@@ -429,14 +426,6 @@ template <typename Class> void bind_bulk_couplings(nb::class_<Class> &cls) {
                                   [&](std::span<const double> kept) {
                                     return self.set_values(entries.first, entries.second, kept);
                                   });
-          },
-          "node_1"_a, "node_2"_a, "values"_a,
-          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), coupling_set_values_doc)
-      .def(
-          "set_values",
-          [](Class &self, const InArray<NodeNum> &node_1, const InArray<NodeNum> &node_2,
-             const DoubleArray &values) {
-            return self.set_values(span_of(node_1), span_of(node_2), span_of(values));
           },
           "node_1"_a, "node_2"_a, "values"_a,
           nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), coupling_set_values_doc)
@@ -485,13 +474,35 @@ constexpr const char *set_types_doc =
 
 constexpr const char *node_set_values_doc =
     "Set one attribute of many nodes. Unknown nodes (including numbers "
-    "outside the int32 range) are skipped and reported; for a node given "
+    "outside the node number range) are skipped and reported; for a node "
+    "given twice the last value wins.";
+
+constexpr const char *node_set_values_sm_doc =
+    "Set one attribute of many nodes of one submodel (submodel: an id), or "
+    "of one submodel per node (submodels: an array of ids, as long as "
+    "node_nums). Unknown nodes are skipped and reported; for a node given "
     "twice the last value wins.";
 
 constexpr const char *node_get_values_doc =
     "One attribute of the given nodes (NaN for an unknown one, including a "
-    "number outside the int32 range), or of every node in internal order "
-    "when node_nums is None.";
+    "number outside the node number range), or of every node in internal "
+    "order when node_nums is None.";
+
+constexpr const char *node_get_values_sm_doc =
+    "One attribute of the given nodes of one submodel (submodel: an id), or "
+    "of one submodel per node (submodels: an array of ids, as long as "
+    "node_nums); NaN for an unknown node.";
+
+// An array of submodel ids as the core's type.
+[[nodiscard]] inline std::vector<pycanha::SubmodelId>
+submodel_ids_of(const InArray<std::uint16_t> &submodels) {
+  std::vector<pycanha::SubmodelId> ids;
+  ids.reserve(submodels.shape(0));
+  for (std::size_t entry = 0; entry < submodels.shape(0); ++entry) {
+    ids.push_back(static_cast<pycanha::SubmodelId>(submodels.data()[entry]));
+  }
+  return ids;
+}
 
 // The bulk node getters and setters of Nodes.
 template <typename Class> void bind_bulk_node_values(nb::class_<Class> &cls) {
@@ -520,11 +531,28 @@ template <typename Class> void bind_bulk_node_values(nb::class_<Class> &cls) {
       .def(
           "set_values",
           [](Class &self, NodeAttribute attribute, const InArray<NodeNum> &node_nums,
-             const DoubleArray &values) {
-            return self.set_values(attribute, span_of(node_nums), span_of(values));
+             const DoubleArray &values, pycanha::SubmodelId submodel) {
+            if (node_nums.shape(0) != values.shape(0)) {
+              return length_mismatch("set_values", node_nums.shape(0));
+            }
+            return self.set_values(attribute, span_of(node_nums), span_of(values), submodel);
           },
-          "attribute"_a, "node_nums"_a, "values"_a,
-          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), node_set_values_doc)
+          "attribute"_a, "node_nums"_a, "values"_a, "submodel"_a,
+          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), node_set_values_sm_doc)
+      .def(
+          "set_values",
+          [](Class &self, NodeAttribute attribute, const InArray<NodeNum> &node_nums,
+             const DoubleArray &values, const InArray<std::uint16_t> &submodels) {
+            if (node_nums.shape(0) != values.shape(0) ||
+                node_nums.shape(0) != submodels.shape(0)) {
+              return length_mismatch("set_values", node_nums.shape(0));
+            }
+            const std::vector<pycanha::SubmodelId> ids = submodel_ids_of(submodels);
+            return self.set_values(attribute, span_of(node_nums), span_of(values),
+                                   std::span<const pycanha::SubmodelId>(ids));
+          },
+          "attribute"_a, "node_nums"_a, "values"_a, "submodels"_a,
+          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), node_set_values_sm_doc)
       .def(
           "set_types",
           [](Class &self, const InArray<NodeNum> &node_nums, NodeType node_type) {
@@ -562,7 +590,34 @@ template <typename Class> void bind_bulk_node_values(nb::class_<Class> &cls) {
             return to_numpy(std::move(values));
           },
           "attribute"_a, "node_nums"_a = nb::none(),
-          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), node_get_values_doc);
+          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), node_get_values_doc)
+      .def(
+          "get_values",
+          [](const Class &self, NodeAttribute attribute, const InArray<NodeNum> &node_nums,
+             pycanha::SubmodelId submodel) {
+            std::vector<double> values(node_nums.shape(0));
+            static_cast<void>(self.get_values(attribute, span_of(node_nums), values, submodel));
+            return to_numpy(std::move(values));
+          },
+          "attribute"_a, "node_nums"_a, "submodel"_a,
+          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), node_get_values_sm_doc)
+      .def(
+          "get_values",
+          [](const Class &self, NodeAttribute attribute, const InArray<NodeNum> &node_nums,
+             const InArray<std::uint16_t> &submodels) {
+            if (node_nums.shape(0) != submodels.shape(0)) {
+              static_cast<void>(length_mismatch("get_values", node_nums.shape(0)));
+              return to_numpy(std::vector<double>(node_nums.shape(0),
+                                                  std::numeric_limits<double>::quiet_NaN()));
+            }
+            const std::vector<pycanha::SubmodelId> ids = submodel_ids_of(submodels);
+            std::vector<double> values(node_nums.shape(0));
+            static_cast<void>(self.get_values(attribute, span_of(node_nums), values,
+                                              std::span<const pycanha::SubmodelId>(ids)));
+            return to_numpy(std::move(values));
+          },
+          "attribute"_a, "node_nums"_a, "submodels"_a,
+          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), node_get_values_sm_doc);
 }
 
 } // namespace pycanha::bindings::tmm

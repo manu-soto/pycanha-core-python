@@ -231,14 +231,26 @@ class TestSetTypes:
         assert model.nodes.set_type(2, tmm.NodeType.BOUNDARY)  # already: still True
 
 
-class TestNumbersOutsideInt32:
-    """An int64 number that does not fit NodeNum never lands on another node.
+class TestNumbersOutsideTheNodeRange:
+    """A number outside pycanha-core's node number range never lands on another node.
 
-    numpy would wrap 2**32 + 1 to 1 when converting to int32; every bulk call
-    takes the int64 path instead and treats such a number as an unknown node.
+    Node numbers are 64-bit, within [MIN_NODE_NUM, MAX_NODE_NUM]; every bulk
+    call takes the int64 path and treats a number outside it as an unknown
+    node, reported as out of range. A number above 2**32 inside it is a node
+    number like any other.
     """
 
-    WIDE = 2**32 + 1  # wraps to node 1 in int32
+    WIDE = tmm.MAX_NODE_NUM + 1
+
+    def test_a_number_above_int32_is_a_node(self):
+        model = tmm.ThermalMathematicalModel("wide")
+        model.add_nodes(np.array([1, 2**32 + 1], dtype=np.int64))
+        report = model.nodes.set_values(
+            tmm.NodeAttribute.T, np.array([2**32 + 1], dtype=np.int64), np.array([7.0])
+        )
+        assert report.accepted == 1
+        assert model.nodes.get_T(2**32 + 1) == 7.0
+        assert model.nodes.get_T(1) == 0.0
 
     def test_node_getter_reads_nan(self):
         model = _model_with_nodes([1, 2])
@@ -256,7 +268,7 @@ class TestNumbersOutsideInt32:
         )
         assert report.accepted == 1
         assert report.rejected == 1
-        assert "int32" in report.first_rejections[0]
+        assert "node number range" in report.first_rejections[0]
         assert model.nodes.get_T(1) == 0.0
         assert model.nodes.get_T(2) == 8.0
 

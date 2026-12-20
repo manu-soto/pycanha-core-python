@@ -1,5 +1,6 @@
 """Test bindings for submodels: nodes as (number, submodel), couplings between submodels, flatten."""
 
+import numpy as np
 import pytest
 
 import pycanha_core as pcc
@@ -245,3 +246,28 @@ def test_transient_output_names_the_submodel_of_each_column() -> None:
     assert sorted(columns) == [(1, ROOT), (1, panel), (1, box), (2, panel), (2, box)]
     assert output.submodel_names[panel] == "panel"
     assert output.submodel_names[box] == "box"
+
+
+def test_bulk_values_of_submodel_nodes() -> None:
+    model, panel, box = _model()
+    nodes = model.nodes
+    numbers = np.array([1, 2], dtype=np.int64)
+    np.testing.assert_allclose(nodes.get_values(tmm.NodeAttribute.T, numbers, panel), [301.0, 302.0])
+    report = nodes.set_values(tmm.NodeAttribute.QI, numbers, np.array([4.0, 5.0]), box)
+    assert report.accepted == 2
+    assert nodes.get_qi(2, box) == pytest.approx(5.0)
+    assert nodes.get_qi(2, panel) == pytest.approx(0.0)
+    mixed = np.array([1, 1, 2], dtype=np.int64)
+    submodels = np.array([ROOT, panel, box], dtype=np.uint16)
+    np.testing.assert_allclose(
+        nodes.get_values(tmm.NodeAttribute.T, mixed, submodels), [290.0, 301.0, 282.0]
+    )
+    report = nodes.set_values(tmm.NodeAttribute.T, mixed, np.array([1.0, 2.0, 3.0]), submodels)
+    assert report.accepted == 3
+    assert nodes.get_T(1) == pytest.approx(1.0)
+    assert nodes.get_T(1, panel) == pytest.approx(2.0)
+    assert nodes.get_T(2, box) == pytest.approx(3.0)
+    read = nodes.get_values(tmm.NodeAttribute.T, np.array([3], dtype=np.int64), panel)
+    assert np.isnan(read[0])
+    short = nodes.set_values(tmm.NodeAttribute.T, mixed, np.array([1.0, 2.0, 3.0]), submodels[:2])
+    assert short.rejected == 3
