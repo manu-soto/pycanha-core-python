@@ -288,30 +288,9 @@ void bind_add_nodes(nb::class_<Class> &cls, const Forward &forward) {
                      .eps = span_of(eps),
                      .aph = span_of(aph)};
   };
+  // Node numbers are 64-bit (NodeNum), so one overload takes them all; the
+  // int32-narrowing overload of the 32-bit core is gone.
   cls.def(
-         "add_nodes",
-         [forward, batch_of](Class &self, const InArray<std::int64_t> &numbers, NodeType type,
-                             const OptionalDoubleArray &T, const OptionalDoubleArray &C,
-                             const OptionalDoubleArray &qs, const OptionalDoubleArray &qa,
-                             const OptionalDoubleArray &qe, const OptionalDoubleArray &qi,
-                             const OptionalDoubleArray &qr, const OptionalDoubleArray &a,
-                             const OptionalDoubleArray &fx, const OptionalDoubleArray &fy,
-                             const OptionalDoubleArray &fz, const OptionalDoubleArray &eps,
-                             const OptionalDoubleArray &aph) {
-           BulkReport out_of_range;
-           const auto narrowed = narrow_node_numbers(span_of(numbers), out_of_range);
-           if (!narrowed.has_value()) {
-             return out_of_range;
-           }
-           return forward(self, batch_of(static_cast<char>(type), *narrowed, T, C, qs, qa, qe, qi,
-                                         qr, a, fx, fy, fz, eps, aph));
-         },
-         "numbers"_a, "type"_a = NodeType::DIFFUSIVE_NODE, "T"_a = nb::none(),
-         "C"_a = nb::none(), "qs"_a = nb::none(), "qa"_a = nb::none(), "qe"_a = nb::none(),
-         "qi"_a = nb::none(), "qr"_a = nb::none(), "a"_a = nb::none(), "fx"_a = nb::none(),
-         "fy"_a = nb::none(), "fz"_a = nb::none(), "eps"_a = nb::none(), "aph"_a = nb::none(),
-         nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_nodes_doc)
-      .def(
           "add_nodes",
           [forward, batch_of](Class &self, const InArray<NodeNum> &numbers, NodeType type,
                               const OptionalDoubleArray &T, const OptionalDoubleArray &C,
@@ -546,18 +525,6 @@ template <typename Class> void bind_bulk_node_values(nb::class_<Class> &cls) {
           },
           "attribute"_a, "node_nums"_a, "values"_a,
           nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), node_set_values_doc)
-      .def(
-          "set_types",
-          [](Class &self, const InArray<std::int64_t> &node_nums, NodeType node_type) {
-            BulkReport out_of_range;
-            const auto narrowed = narrow_node_numbers(span_of(node_nums), out_of_range);
-            if (!narrowed.has_value()) {
-              return out_of_range;
-            }
-            return self.set_types(*narrowed, static_cast<char>(node_type));
-          },
-          "node_nums"_a, "node_type"_a, nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(),
-          set_types_doc)
       .def(
           "set_types",
           [](Class &self, const InArray<NodeNum> &node_nums, NodeType node_type) {
