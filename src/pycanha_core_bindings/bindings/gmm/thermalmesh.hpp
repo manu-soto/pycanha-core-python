@@ -33,6 +33,24 @@ inline void ActiveSide_b(nb::module_& m) {
       .value("BOTH", ActiveSide::Both, "Both sides.");
 }
 
+inline void ThroughThickness_b(nb::module_& m) {
+  nb::enum_<ThroughThickness>(
+      m, "ThroughThickness",
+      "How the conduction build joins the two sides of a face pair whose "
+      "sides carry different nodes (ESATAN's through_cond).")
+      .value("CONDUCTIVE_SIDES", ThroughThickness::ConductiveSides,
+             "The two half-slabs in series, A / (t1/k1 + t2/k2), when both "
+             "sides conduct; nothing otherwise. The default.")
+      .value("BULK", ThroughThickness::Bulk,
+             "The two half-slabs in series whenever both sides are active, "
+             "also when a side only radiates.")
+      .value("NONE", ThroughThickness::None, "No conductor through the thickness.")
+      .value("EFFECTIVE", ThroughThickness::Effective,
+             "A conductor of through_conductance * A and a radiative conductor "
+             "of through_emittance * A, each only when not zero, whenever both "
+             "sides are active.");
+}
+
 inline void ThermalMesh_b(nb::module_& m) {
   nb::class_<ThermalMesh>(
       m, "ThermalMesh",
@@ -85,6 +103,19 @@ inline void ThermalMesh_b(nb::module_& m) {
            "Whether side 1 or 2 takes part in conduction.")
       .def("is_side_active", &ThermalMesh::is_side_active, "side"_a,
            "Whether side 1 or 2 takes part in either physics.")
+      // --- Through the thickness ---
+      .def_prop_rw("through_thickness", &ThermalMesh::get_through_thickness,
+                   &ThermalMesh::set_through_thickness,
+                   "How the build joins the two sides through the thickness "
+                   "(ThroughThickness).")
+      .def_prop_rw("through_conductance", &ThermalMesh::get_through_conductance,
+                   &ThermalMesh::set_through_conductance,
+                   "ThroughThickness.EFFECTIVE: conductance per unit area "
+                   "[W/(m^2 K)].")
+      .def_prop_rw("through_emittance", &ThermalMesh::get_through_emittance,
+                   &ThermalMesh::set_through_emittance,
+                   "ThroughThickness.EFFECTIVE: effective emittance of the gap, "
+                   "the radiative conductor per unit area.")
       // --- Per-side thickness ---
       .def_prop_rw("side1_thick", &ThermalMesh::get_side1_thick,
                    &ThermalMesh::set_side1_thick, "Front-side thickness [m].")

@@ -78,6 +78,7 @@ NB_MODULE(pycanha_core, m) {
   // Meshes and transforms. The active-side enum must exist before the
   // ThermalMesh properties that expose it.
   ActiveSide_b(gmm_submodule);
+  ThroughThickness_b(gmm_submodule);
   ThermalMesh_b(gmm_submodule);
   pycanha::bindings::gmm::FacePairGeometry_b(gmm_submodule);
   CoordinateTransformation_b(gmm_submodule);
@@ -99,6 +100,7 @@ NB_MODULE(pycanha_core, m) {
   is_closed_solid_b(gmm_submodule);
 
   // Model.
+  ModelEntities_b(gmm_submodule);
   GeometryModel_b(gmm_submodule);
 
   nb::module_ tmm_submodule =
