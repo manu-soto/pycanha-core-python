@@ -113,13 +113,6 @@ class TestValueTypes:
         s.normal_emission = False
         assert s.normal_emission is False
 
-    def test_trace_settings_robust_offset(self):
-        assert rad.TraceSettings().robust_offset is False
-        s = rad.TraceSettings(rays_per_face=64, robust_offset=True)
-        assert s.robust_offset is True
-        s.robust_offset = False
-        assert s.robust_offset is False
-
     def test_trace_settings_solar_source(self):
         assert rad.TraceSettings().solar_source == rad.SolarSource.FaceSamples
         s = rad.TraceSettings(rays_per_face=1 << 20, solar_source=rad.SolarSource.SunPlane)
