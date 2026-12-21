@@ -286,3 +286,33 @@ class TestStefanBoltzmann:
         default_sigma = pcc.tmm.ThermalNetwork().stefan_boltzmann
         default = (sink**4 + load / (default_sigma * gr)) ** 0.25
         assert abs(default - expected) > 1e-3
+
+
+def test_the_report_gives_the_energy_balance():
+    solver = SteadyState(make_chain_tmm())
+    solver.residual_tolerance = 1e-9
+    assert solver.settings().residual_tolerance == 1e-9
+    assert solvers.Settings(residual_tolerance=1e-6).to_dict() == {"residual_tolerance": 1e-6}
+    solver.initialize()
+    solver.solve()
+    report = solver.report()
+    assert report.converged
+    assert report.max_relative_residual <= 1e-9
+    assert report.relative_imbalance < 1e-9
+    assert report.energy_imbalance == pytest.approx(0.0, abs=1e-6)
+    assert report.max_residual_node in {str(node) for node in CHAIN_NODES}
+    assert report.to_dict()["max_residual"] == report.max_residual
+
+
+def test_a_group_without_a_boundary_has_no_steady_state():
+    model = make_chain_tmm()
+    for number in (77, 78):
+        model.add_node(pcc.tmm.Node(number))
+    model.add_conductive_couplings(
+        np.array([77], dtype=np.int32), np.array([78], dtype=np.int32), np.array([1.0])
+    )
+    solver = SteadyState(model)
+    solver.initialize()
+    solver.solve()
+    assert not solver.converged
+    assert any("77, 78" in warning for warning in solver.report().warnings)

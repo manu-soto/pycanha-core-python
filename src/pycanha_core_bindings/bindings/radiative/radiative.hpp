@@ -940,6 +940,14 @@ inline void register_radiative(nb::module_& m) {
               "it is off. BeforeCombining: the face estimates given up (a "
               "pair both faces gave up counts twice); AfterCombining: the "
               "stored couplings removed.")
+      .def_ro("closure_held", &rad::TraceStats::closure_held,
+              "Matrix results of ConstrainedLeastSquares: the couplings the "
+              "closure projection held at zero, which the closest closed matrix "
+              "would have made negative.")
+      .def_ro("closure_regularized", &rad::TraceStats::closure_regularized,
+              "Matrix results of ConstrainedLeastSquares: the row closures were "
+              "dependent, so the rows close in the least-squares sense (exactly "
+              "where their closures agree).")
       .def_ro("cutoff_removed_total", &rad::TraceStats::cutoff_removed_total,
               "Matrix results: the sum of what cutoff_removed counts, each "
               "estimate in its own face's terms.");

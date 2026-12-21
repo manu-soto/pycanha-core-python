@@ -349,7 +349,9 @@ inline void register_settings_class(nb::module_ &m) {
   cls.def(
           "__init__",
           [](Settings *self, std::optional<SolverType> solver_type,
-             std::optional<double> tolerance, std::optional<int> max_iterations,
+             std::optional<double> tolerance,
+             std::optional<double> residual_tolerance,
+             std::optional<int> max_iterations,
              std::optional<IterationMethod> iteration_method,
              std::optional<int> formula_iterations,
              std::optional<double> relaxation,
@@ -375,6 +377,7 @@ inline void register_settings_class(nb::module_ &m) {
             auto *settings = new (self) Settings{};
             settings->solver_type = solver_type;
             settings->tolerance = tolerance;
+            settings->residual_tolerance = residual_tolerance;
             settings->max_iterations = max_iterations;
             settings->iteration_method = iteration_method;
             settings->formula_iterations = formula_iterations;
@@ -410,6 +413,7 @@ inline void register_settings_class(nb::module_ &m) {
             }
           },
           nb::kw_only(), "solver_type"_a = nb::none(), "tolerance"_a = nb::none(),
+          "residual_tolerance"_a = nb::none(),
           "max_iterations"_a = nb::none(), "iteration_method"_a = nb::none(),
           "formula_iterations"_a = nb::none(),
           "relaxation"_a = nb::none(),
@@ -431,6 +435,8 @@ inline void register_settings_class(nb::module_ &m) {
               "The solver type these settings are for; None for a loose set of "
               "values.")
       .def_rw("tolerance", &Settings::tolerance, setting_doc("tolerance"))
+      .def_rw("residual_tolerance", &Settings::residual_tolerance,
+              setting_doc("residual_tolerance"))
       .def_rw("max_iterations", &Settings::max_iterations, setting_doc("max_iterations"))
       .def_rw("iteration_method", &Settings::iteration_method,
               setting_doc("iteration_method"))
@@ -587,6 +593,8 @@ inline void register_resolution(nb::module_ &m) {
 
   resolved.def_ro("solver_type", &ResolvedSettings::solver_type, "The solver type.")
       .def_ro("tolerance", &ResolvedSettings::tolerance, setting_doc("tolerance"))
+      .def_ro("residual_tolerance", &ResolvedSettings::residual_tolerance,
+              setting_doc("residual_tolerance"))
       .def_ro("max_iterations", &ResolvedSettings::max_iterations,
               setting_doc("max_iterations"))
       .def_ro("iteration_method", &ResolvedSettings::iteration_method,

@@ -113,6 +113,21 @@ inline void register_report(nb::module_ &m) {
               "The first max_listed_steps of them.")
       .def_ro("max_dT", &SolverReport::max_dT,
               "Largest change of the last iteration [K].")
+      .def_ro("max_residual", &SolverReport::max_residual,
+              "Steady state: the largest net heat flow into one diffusive node at "
+              "the temperatures reached [W]; 0 for a transient.")
+      .def_ro("max_residual_node", &SolverReport::max_residual_node,
+              "Steady state: that node, \"12\" or \"panel:12\"; empty for a "
+              "transient.")
+      .def_ro("max_relative_residual", &SolverReport::max_relative_residual,
+              "Steady state: the largest net heat flow into a node over the heat "
+              "through it (see the setting residual_tolerance).")
+      .def_ro("energy_imbalance", &SolverReport::energy_imbalance,
+              "Steady state: the sum of the net heat flows into the diffusive "
+              "nodes [W].")
+      .def_ro("relative_imbalance", &SolverReport::relative_imbalance,
+              "Steady state: that sum over the heat entering or leaving the "
+              "diffusive nodes (loads, boundary nodes, flows).")
       .def_ro("reuse_error", &SolverReport::reuse_error,
               "Estimated error the iteration on old factors leaves in the "
               "temperatures [K]: reuse_tolerance times the largest change of the "

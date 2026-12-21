@@ -146,6 +146,7 @@ template <typename Cls>
 void add_setting_attributes(Cls &cls, pycanha::solvers::SolverType type) {
   using pycanha::solvers::Settings;
   add_setting_attribute<&Settings::tolerance>(cls, "tolerance", type);
+  add_setting_attribute<&Settings::residual_tolerance>(cls, "residual_tolerance", type);
   add_setting_attribute<&Settings::max_iterations>(cls, "max_iterations", type);
   add_setting_attribute<&Settings::iteration_method>(cls, "iteration_method", type);
   add_setting_attribute<&Settings::formula_iterations>(cls, "formula_iterations", type);
