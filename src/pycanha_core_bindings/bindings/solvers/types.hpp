@@ -16,6 +16,7 @@
 #include <nanobind/stl/vector.h>
 
 #include "bindings/solvers/solver.hpp"
+#include "bindings/tmm/submodels.hpp"
 #include "pycanha-core/solvers/crank_nicolson.hpp"
 #include "pycanha-core/solvers/jacobian_propagation.hpp"
 #include "pycanha-core/solvers/periodic_state.hpp"
@@ -264,7 +265,11 @@ inline void register_periodic(nb::module_ &m) {
               "Per period: the largest change of a node load over the period, in "
               "kelvin of the node's own conductance.")
       .def_ro("change_node", &PeriodicReport::change_node,
-              "The node with the largest change in the last period.")
+              "The number of the node with the largest change in the last period.")
+      .def_ro("change_submodel", &PeriodicReport::change_submodel,
+              "Submodel id of that node (0 = root).")
+      .def_ro("change_submodel_name", &PeriodicReport::change_submodel_name,
+              "Name of that submodel at the time of the solve.")
       .def_ro("operator_time", &PeriodicReport::operator_time,
               "Time spent building and factorising the linearised operator [s].")
       .def_ro("solve_time", &PeriodicReport::solve_time, "Wall time of solve() [s].")

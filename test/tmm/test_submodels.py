@@ -284,3 +284,78 @@ def test_to_arrays_sm_lists_couplings_just_added() -> None:
         assert sorted((int(first[0]), int(second[0]))) == [1, 2]
         assert list(values) == pytest.approx([value])
         assert (int(sub_1[0]), int(sub_2[0])) == (ROOT, ROOT)
+
+
+def _loaded_model(scale: float) -> tuple[tmm.ThermalMathematicalModel, int]:
+    """The chain 1 - 2 - 3 (boundary) of ROOT and of "panel", the panel's load `scale` times."""
+    model = tmm.ThermalMathematicalModel("loaded")
+    panel = model.add_submodel("panel")
+    model.parameters.add_parameter("q", 10.0)
+    for submodel in (ROOT, panel):
+        for number in (1, 2, 3):
+            node = tmm.Node(number)
+            node.T = 250.0
+            node.C = 20.0
+            if number == 3:
+                node.type = tmm.NodeType.BOUNDARY
+            model.add_node(node, submodel)
+        model.conductive_couplings.add_coupling(1, 2, 2.0, submodel, submodel)
+        model.conductive_couplings.add_coupling(2, 3, 1.0, submodel, submodel)
+    model.formulas.add_formula("QI1", "q")
+    model.formulas.add_formula("QI:panel:1", f"{scale} * q")
+    model.formulas.apply_formulas()
+    return model, panel
+
+
+def _settings() -> pcc.solvers.Settings:
+    settings = pcc.solvers.Settings()
+    settings.tolerance = 1e-10
+    settings.max_iterations = 100
+    settings.threads = 1
+    return settings
+
+
+def test_steady_jacobian_of_the_same_number_in_two_submodels() -> None:
+    model, panel = _loaded_model(3.0)
+    model.formulas.parameters_with_derivatives.add_parameter("q")
+    solver = pcc.solvers.steady.SteadyState(model)
+    solver.set_settings(_settings())
+    solver.initialize()
+    solver.solve()
+    rows = solver.jacobian()[:, 0].tolist()
+    found = dict(zip(model.nodes.node_keys(), rows, strict=False))  # diffusive nodes first
+    assert found[tmm.node_key(1, ROOT)] == pytest.approx(1.5)
+    assert found[tmm.node_key(2, ROOT)] == pytest.approx(1.0)
+    assert found[tmm.node_key(1, panel)] == pytest.approx(4.5)
+    assert found[tmm.node_key(2, panel)] == pytest.approx(3.0)
+
+
+def test_periodic_report_names_the_submodel() -> None:
+    model, panel = _loaded_model(3.0)
+    solver = pcc.solvers.transient.PeriodicState(model)
+    solver.set_settings(_settings())
+    solver.set_simulation_time(0.0, 100.0, 1.0, 10.0)
+    solver.initialize()
+    solver.solve()
+    report = solver.periodic_report
+    assert (report.change_node, report.change_submodel) == (1, panel)
+    assert report.change_submodel_name == "panel"
+    assert report.to_dict()["change_submodel"] == "panel"
+    assert "node panel:1" in str(report)
+
+
+def test_a_case_set_of_models_with_submodels() -> None:
+    models = [_loaded_model(scale)[0] for scale in (1.0, 3.0)]
+    cases = pcc.solvers.transient.CrankNicolsonSet(models)
+    cases.set_settings(_settings())
+    cases.set_simulation_time(0.0, 100.0, 1.0, 10.0)
+    cases.initialize()
+    cases.solve()
+    alone = pcc.solvers.transient.CrankNicolson(_loaded_model(3.0)[0])
+    alone.set_settings(_settings())
+    alone.set_simulation_time(0.0, 100.0, 1.0, 10.0)
+    alone.initialize()
+    alone.solve()
+    together = cases.output_model(1)
+    assert together.node_submodels == alone.output_model.node_submodels
+    assert together.T.values == pytest.approx(alone.output_model.T.values, abs=1e-7)
