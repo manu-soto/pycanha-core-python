@@ -797,8 +797,7 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
     return self.add_nodes(batch);
   });
   // The same bulk calls as conductive_couplings.add_couplings and
-  // radiative_couplings.add_couplings; the int64 overloads come first, see
-  // bind_add_nodes.
+  // radiative_couplings.add_couplings (node numbers are int64, NodeNum).
   cls.def(
          "add_conductive_couplings",
          [](ThermalMathematicalModel &self, const InArray<std::int64_t> &node_1,
@@ -809,29 +808,11 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
          "node_1"_a, "node_2"_a, "values"_a, "merge"_a = CouplingMerge::OVERWRITE,
          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_couplings_doc)
       .def(
-          "add_conductive_couplings",
-          [](ThermalMathematicalModel &self, const InArray<NodeNum> &node_1,
-             const InArray<NodeNum> &node_2, const DoubleArray &values, CouplingMerge merge) {
-            return self.add_conductive_couplings(span_of(node_1), span_of(node_2),
-                                                 span_of(values), merge);
-          },
-          "node_1"_a, "node_2"_a, "values"_a, "merge"_a = CouplingMerge::OVERWRITE,
-          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_couplings_doc)
-      .def(
           "add_radiative_couplings",
           [](ThermalMathematicalModel &self, const InArray<std::int64_t> &node_1,
              const InArray<std::int64_t> &node_2, const DoubleArray &values, CouplingMerge merge) {
             return self.radiative_couplings().add_couplings(span_of(node_1), span_of(node_2),
                                                             span_of(values), merge);
-          },
-          "node_1"_a, "node_2"_a, "values"_a, "merge"_a = CouplingMerge::OVERWRITE,
-          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_couplings_doc)
-      .def(
-          "add_radiative_couplings",
-          [](ThermalMathematicalModel &self, const InArray<NodeNum> &node_1,
-             const InArray<NodeNum> &node_2, const DoubleArray &values, CouplingMerge merge) {
-            return self.add_radiative_couplings(span_of(node_1), span_of(node_2),
-                                                span_of(values), merge);
           },
           "node_1"_a, "node_2"_a, "values"_a, "merge"_a = CouplingMerge::OVERWRITE,
           nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_couplings_doc)
@@ -842,15 +823,6 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
              CouplingMerge merge) {
             return add_one_way_couplings_int64(self.one_way_couplings(), upstream, downstream,
                                                values, merge);
-          },
-          "upstream"_a, "downstream"_a, "values"_a, "merge"_a = CouplingMerge::OVERWRITE,
-          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_one_way_couplings_doc)
-      .def(
-          "add_one_way_couplings",
-          [](ThermalMathematicalModel &self, const InArray<NodeNum> &upstream,
-             const InArray<NodeNum> &downstream, const DoubleArray &values, CouplingMerge merge) {
-            return self.add_one_way_couplings(span_of(upstream), span_of(downstream),
-                                              span_of(values), merge);
           },
           "upstream"_a, "downstream"_a, "values"_a, "merge"_a = CouplingMerge::OVERWRITE,
           nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_one_way_couplings_doc);

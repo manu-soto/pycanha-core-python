@@ -358,14 +358,6 @@ template <typename Class> void bind_bulk_couplings(nb::class_<Class> &cls) {
          "node_1"_a, "node_2"_a, "values"_a, "merge"_a = CouplingMerge::OVERWRITE,
          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_couplings_doc)
       .def(
-          "add_couplings",
-          [](Class &self, const InArray<NodeNum> &node_1, const InArray<NodeNum> &node_2,
-             const DoubleArray &values, CouplingMerge merge) {
-            return self.add_couplings(span_of(node_1), span_of(node_2), span_of(values), merge);
-          },
-          "node_1"_a, "node_2"_a, "values"_a, "merge"_a = CouplingMerge::OVERWRITE,
-          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_couplings_doc)
-      .def(
           "append_couplings",
           [](Class &self, const InArray<std::int64_t> &idx_1, const InArray<std::int64_t> &idx_2,
              const DoubleArray &values, std::int32_t offset) {
