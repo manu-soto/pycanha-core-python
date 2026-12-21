@@ -137,21 +137,21 @@ inline void register_setting_enums(nb::module_ &m) {
       .value("NESTED_DISSECTION", PardisoOrdering::NESTED_DISSECTION,
              "Parallel nested dissection (METIS).")
       .value("MIN_DEGREE", PardisoOrdering::MIN_DEGREE,
-             "Minimum degree. It seems faster on nearly dense models (many "
-             "radiative couplings per node); its analysis is slow on models "
-             "where a few nodes are coupled to many.");
+             "Minimum degree, with the one-level factorisation only. Its "
+             "analysis is slow on models where a few nodes are coupled to "
+             "many.");
   add_enum_str(pardiso_ordering);
 
   nb::enum_<PardisoLevel> pardiso_level(m, "PardisoLevel",
                                         "Numerical factorisation of PARDISO.");
   pardiso_level
       .value("TWO_LEVEL", PardisoLevel::TWO_LEVEL,
-             "Two-level factorisation, with nested dissection only. The safe "
-             "choice.")
+             "Two-level factorisation, with nested dissection only.")
       .value("ONE_LEVEL", PardisoLevel::ONE_LEVEL,
-             "Classic one-level factorisation, needed to reuse factors. With "
-             "nested dissection it can livelock (never finish) with MKL 2025.3 "
-             "at 4 or more threads on some radiative models.");
+             "Classic one-level factorisation, the default. With nested "
+             "dissection it could livelock (never finish) with MKL 2025.3 at 4 "
+             "or more threads on some radiative models; not seen with MKL "
+             "2026.2.1.");
   add_enum_str(pardiso_level);
 
   nb::enum_<EigenOrdering> eigen_ordering(m, "EigenOrdering",
