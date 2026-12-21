@@ -1,6 +1,8 @@
 #pragma once
+#include <nanobind/eigen/dense.h>
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/array.h>
 #include <nanobind/stl/function.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
@@ -16,8 +18,12 @@
 
 #include "bindings/tmm/bulk.hpp"
 #include "bindings/utils/logger.hpp"
+#include "pycanha-core/conduction/cell_far_field.hpp"
 #include "pycanha-core/conduction/conduction.hpp"
+#include "pycanha-core/conduction/links.hpp"
+#include "pycanha-core/conduction/model_parts.hpp"
 #include "pycanha-core/conduction/network_part.hpp"
+#include "pycanha-core/gmm/geometrymodel.hpp"
 #include "pycanha-core/gmm/scene/coordinate_transformation.hpp"
 #include "pycanha-core/gmm/scene/geometry_item.hpp"
 #include "pycanha-core/tmm/thermalmathematicalmodel.hpp"
@@ -200,7 +206,14 @@ inline void register_conduction(nb::module_& m) {
              "Conductances or capacities that follow a bulk table but got no "
              "formula: a user formula on the target, which stays, or a formula "
              "the collection refused. They keep their value at "
-             "initial_temperature.");
+             "initial_temperature.")
+      .value("PartialEdgeInterface", cond::DiagnosticCode::PartialEdgeInterface,
+             "Pairs of cells an edge interface joins that share part of an edge "
+             "only: not joined.")
+      .value("UnjoinedInterface", cond::DiagnosticCode::UnjoinedInterface,
+             "An edge interface, or some of its cells, joined nothing: a missing "
+             "item, no straight edge along its stretch, cells that do not "
+             "overlap, or a cell whose conducting sides carry different nodes.");
 
   m.def(
       "diagnostic_code_name",
@@ -253,6 +266,15 @@ inline void register_conduction(nb::module_& m) {
               "In-plane links touching a cut face pair that were kept over the "
               "part of their shared edge that survives "
               "(TmmBuildOptions.cut_face_pair_links).")
+      .def_ro("radiative_conductors_created",
+              &cond::TmmBuildReport::radiative_conductors_created,
+              "Radiative conductors written (ThroughThickness.EFFECTIVE).")
+      .def_ro("non_geometric_nodes", &cond::TmmBuildReport::non_geometric_nodes,
+              "Nodes without geometry added.")
+      .def_ro("volume_nodes", &cond::TmmBuildReport::volume_nodes,
+              "Volume nodes of lumped solids added.")
+      .def_ro("interface_conductors", &cond::TmmBuildReport::interface_conductors,
+              "Conductors the edge interfaces added, before aggregation.")
       .def_ro("diagnostics", &cond::TmmBuildReport::diagnostics,
               "List of BuildDiagnostic entries.")
       .def("__repr__", [](const cond::TmmBuildReport& r) {
@@ -369,6 +391,16 @@ inline void register_conduction(nb::module_& m) {
         "Second node of each coupling, as a position in node_numbers.")
       .def_prop_ro("conductance", [](cond::NetworkPart& self) {
         return view_of(self.conductance, nb::find(self)); }, "Conductance of each coupling [W/K].")
+      .def_prop_ro("radiative_index_1", [](cond::NetworkPart& self) {
+        return view_of(self.radiative_index_1, nb::find(self)); },
+        "First node of each radiative conductor (ThroughThickness.EFFECTIVE), "
+        "as a position in node_numbers.")
+      .def_prop_ro("radiative_index_2", [](cond::NetworkPart& self) {
+        return view_of(self.radiative_index_2, nb::find(self)); },
+        "Second node of each radiative conductor.")
+      .def_prop_ro("radiative_conductance", [](cond::NetworkPart& self) {
+        return view_of(self.radiative_conductance, nb::find(self)); },
+        "Each radiative conductor [m^2].")
       .def_prop_ro("node_sides", [](cond::NetworkPart& self) {
         return view_of(self.node_sides, nb::find(self)); },
         "Which sides fed each node: bit 0 side 1, bit 1 side 2. With "
@@ -541,10 +573,74 @@ inline void register_conduction(nb::module_& m) {
 
   m.def("through_thickness_conductance", &cond::through_thickness_conductance,
         "thermal_mesh"_a, "pair_area"_a,
-        "Conductance through the thickness of one face pair: the two "
-        "half-slabs in series, A / (t1/k1 + t2/k2). Zero when a side is "
-        "conductively inactive, has no bulk material, or has zero thickness "
-        "or conductivity.");
+        "Conductance through the thickness of one face pair, as the mesh's "
+        "ThroughThickness asks for it: the two half-slabs in series, A / "
+        "(t1/k1 + t2/k2), for CONDUCTIVE_SIDES (both sides conducting) and "
+        "BULK (both sides active); through_conductance * A for EFFECTIVE; "
+        "zero for NONE, and when a side has no bulk material or zero "
+        "conductivity. The materials' numbers, not their tables.");
+  m.def("through_thickness_radiative", &cond::through_thickness_radiative,
+        "thermal_mesh"_a, "pair_area"_a,
+        "Radiative conductor [m^2] through the thickness of one face pair: "
+        "through_emittance * A for ThroughThickness.EFFECTIVE with both sides "
+        "active, zero otherwise.");
+
+  // ---- edges, lumped solids and the model's own parts --------------------
+  nb::class_<cond::EdgeCell>(
+      m, "EdgeCell", "One face pair along a boundary edge of an item's grid.")
+      .def_ro("face_pair", &cond::EdgeCell::face_pair)
+      .def_ro("ends", &cond::EdgeCell::ends,
+              "The ends of its piece of the edge, in the item's frame.")
+      .def_ro("middle", &cond::EdgeCell::middle,
+              "The edge's point halfway along the face pair.")
+      .def_ro("factor", &cond::EdgeCell::factor,
+              "Half-conductance to the edge per unit conductivity-thickness.")
+      .def_ro("flat", &cond::EdgeCell::flat,
+              "Whether the face pair is a flat cell with straight edges.")
+      .def_ro("corners", &cond::EdgeCell::corners,
+              "A flat cell's corners in the item's frame, its piece of the "
+              "edge from the last to the third.");
+  m.def("cell_far_field",
+        nb::overload_cast<const std::array<pycanha::Point3D, 4>&, double,
+                          double, std::size_t>(&cond::cell_far_field),
+        "corners"_a,
+        "start"_a = 0.0, "end"_a = 1.0,
+        "divisions"_a = cond::CELL_FAR_FIELD_DIVISIONS,
+        "ESATAN's far-field half-conductance of a flat four-sided cell to the "
+        "part [start, end] of its edge from corners[3] to corners[2], per "
+        "unit conductivity-thickness (a triangle repeats a corner).");
+  m.def("boundary_edge_cells", &cond::boundary_edge_cells, "primitive"_a,
+        "thermal_mesh"_a, "direction"_a, "at_end"_a,
+        "The face pairs along one edge of an item's grid (direction 1: the "
+        "direction-1 parameter at its start, or its end with at_end), with "
+        "the half-conductances the in-plane conductors measure to it.");
+  nb::class_<cond::SolidLink>(m, "SolidLink",
+                              "One conductor of a lumped solid.")
+      .def_ro("node_a", &cond::SolidLink::node_a)
+      .def_ro("node_b", &cond::SolidLink::node_b)
+      .def_ro("factor", &cond::SolidLink::factor,
+              "Area over length [m]; the bulk's conductivity multiplies it.");
+  m.def("lumped_solid_links", &cond::lumped_solid_links, "solid"_a,
+        "Every conductor between the nodes of a lumped solid (exact far field, "
+        "or ESATAN's discretisation when the solid's section_divisions is "
+        "set).");
+  m.def("sector_arc_conductance", &cond::sector_arc_conductance, "span"_a,
+        "beta"_a, "to_outer"_a, "divisions"_a = 0,
+        "Far-field conductance of an annular sector (angle span, radii "
+        "beta * R and R) to its outer arc (to_outer) or its inner arc, per unit "
+        "conductivity-thickness: exact, or solved on a polar mesh of divisions "
+        "x divisions linear triangles.");
+  m.def("non_geometric_part", &cond::non_geometric_part, "node"_a,
+        "options"_a = cond::TmmBuildOptions{},
+        "The network part of a node without geometry.");
+  m.def("lumped_solid_part", &cond::lumped_solid_part, "solid"_a, "to_root"_a,
+        "options"_a = cond::TmmBuildOptions{},
+        "The network part of a lumped solid placed by to_root.");
+  m.def("model_parts", &cond::model_parts, "gmm"_a,
+        "options"_a = cond::TmmBuildOptions{},
+        nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(),
+        "The parts a geometry model adds beside its items: nodes without "
+        "geometry, lumped solids and edge interfaces.");
 
   // ---- meridian profile ---------------------------------------------------
   nb::class_<cond::MeridianProfile> profile(

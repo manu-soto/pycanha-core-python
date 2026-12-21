@@ -51,18 +51,26 @@ def test_the_option_is_off_by_default():
     assert options.cut_face_pair_links is True
 
 
-def test_by_default_the_links_of_cut_face_pairs_go():
+def test_by_default_the_cut_face_pairs_take_far_fields():
+    # ESATAN's way: the far fields of what the cut keeps of each face pair
+    # (cell_far_field on the same grid, the cut-away triangles dropped). The
+    # cut falls on that grid's lines here, so the links are the finer grid's.
     model = _trimmed_plate_model()
     report = model.build_tmm_from_gmm()
     assert report.face_pairs_cut == 4
     assert report.face_pairs_removed == 8
     # Three along the cut row and four from it to the whole row.
-    assert report.links_removed == 7
-    assert report.links_trimmed == 0
+    assert report.links_trimmed == 7
+    assert report.links_removed == 0
+    assert len(_pairs(model)) == 3 + 7
     couplings = model.tmm.conductive_couplings
     assert couplings.get_coupling_value(101, 102) == pytest.approx(THICKNESS * 0.2 / 0.25)
-    # Only the whole row keeps its links.
-    assert _pairs(model) == {(101, 102), (102, 103), (103, 104)}
+    assert couplings.get_coupling_value(101, 105) == pytest.approx(
+        THICKNESS * 0.25 / 0.175, rel=2e-3
+    )
+    assert couplings.get_coupling_value(105, 106) == pytest.approx(
+        THICKNESS * 0.15 / 0.25, rel=2e-3
+    )
 
 
 def test_kept_links_are_those_of_the_finer_grid():

@@ -17,6 +17,8 @@ pycanha_core\.gmm\.Color\.get_rgb_from_color_palette
 pycanha_core\.gmm\.CoordinateTransformation\.from_euler
 pycanha_core\.gmm\.CoordinateTransformation\.from_rotation
 pycanha_core\.gmm\.CoordinateTransformation\.from_translation
+pycanha_core\.gmm\.LumpedSolid\.box
+pycanha_core\.gmm\.LumpedSolid\.cylinder
 pycanha_core\.parameters\.Entity\.albedo_heat
 pycanha_core\.parameters\.Entity\.c
 pycanha_core\.parameters\.Entity\.capacity
