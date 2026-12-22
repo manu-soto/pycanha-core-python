@@ -663,8 +663,7 @@ inline void register_radiative(nb::module_& m) {
              std::uint32_t seed, float energy_threshold,
              std::uint32_t max_bounces, bool normal_emission,
              rad::Sampler sampler,
-             rad::SolarSource solar_source, rad::SolarDiffuse solar_diffuse,
-             bool robust_offset) {
+             rad::SolarSource solar_source, rad::SolarDiffuse solar_diffuse) {
             // By field name: seed and max_bounces are both uint32_t, so a
             // reorder of the core struct must fail to compile, not swap them.
             new (self) rad::TraceSettings{.rays_per_face = rays_per_face,
@@ -674,8 +673,7 @@ inline void register_radiative(nb::module_& m) {
                                           .normal_emission = normal_emission,
                                           .sampler = sampler,
                                           .solar_source = solar_source,
-                                          .solar_diffuse = solar_diffuse,
-                                          .robust_offset = robust_offset};
+                                          .solar_diffuse = solar_diffuse};
           },
           // The keyword defaults are the core's, so TraceSettings(seed=1)
           // and TraceSettings() differ only in the seed.
@@ -687,7 +685,6 @@ inline void register_radiative(nb::module_& m) {
           "sampler"_a = trace_defaults.sampler,
           "solar_source"_a = trace_defaults.solar_source,
           "solar_diffuse"_a = trace_defaults.solar_diffuse,
-          "robust_offset"_a = trace_defaults.robust_offset,
           "Build trace settings.")
       .def_rw("rays_per_face", &rad::TraceSettings::rays_per_face,
               "Rays per emitting face, per accumulate() call.")
@@ -709,11 +706,7 @@ inline void register_radiative(nb::module_& m) {
       .def_rw("solar_diffuse", &rad::TraceSettings::solar_diffuse,
               "Solar kernel: SolarDiffuse.Trace (default) follows the light "
               "surfaces reflect diffusely, SolarDiffuse.Tally adds it up per "
-              "face in SolarResult.diffuse instead.")
-      .def_rw("robust_offset", &rad::TraceSettings::robust_offset,
-              "Rays leave surfaces by the ULP offset of Waechter & Binder "
-              "(15 to 30 um near 1 m) instead of the default push of 16 "
-              "float steps of the largest coordinate (about 2 um near 1 m).");
+              "face in SolarResult.diffuse instead.");
 
   // Before AccumConfig: it appears there as a default argument value, and
   // nanobind converts a default to Python when the signature is defined rather
