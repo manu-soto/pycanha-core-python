@@ -103,6 +103,7 @@ class TestWithoutDevice:
         assert steady.retracer is None
         assert issubclass(rad.RadiativeRetracer, solvers.Retracer)
         assert {s.name for s in rad.PatternState} == {"LOW", "MID", "HIGH"}
+        assert {m.name for m in rad.RetraceMethod} == {"TRACE", "GEBHART"}
 
     def test_a_new_report_has_no_retraces(self):
         report = solvers.steady.SteadyState(plate_tmm()).report()
@@ -126,6 +127,7 @@ class TestLonePlate:
         }
         assert retracer.retrace_dT == 0.0
         assert retracer.write_back is True
+        assert retracer.method == rad.RetraceMethod.TRACE
         assert retracer.trace_settings.rays_per_face == 2000
 
         retracer.initialize()
@@ -162,6 +164,36 @@ class TestLonePlate:
         assert model.radiative_couplings.get_coupling_value(1, SPACE) == pytest.approx(
             paint_emissivity(temperature), rel=1e-5
         )
+
+    def test_the_recompute_follows_the_table_with_one_trace(self):
+        device = rad.Device.create()
+        model = plate_tmm()
+        retracer = rad.RadiativeRetracer(
+            device, lone_plate(), model, SPACE, few_rays(), method=rad.RetraceMethod.GEBHART
+        )
+        assert retracer.method == rad.RetraceMethod.GEBHART
+        retracer.initialize()
+        statistics = retracer.statistics()
+        assert statistics.initialize_traces == 1
+        assert statistics.variable_faces == 1
+        assert statistics.eliminated_faces == 0
+        assert statistics.initialize_time > 0.0
+
+        solver = solvers.steady.SteadyState(model)
+        solver.set_settings(solvers.Settings(max_iterations=100, tolerance=1e-6))
+        solver.set_retracer(retracer)
+        solver.initialize()
+        solver.solve()
+
+        assert solver.converged
+        report = solver.report()
+        assert report.retraces > 0
+        statistics = retracer.statistics()
+        assert statistics.traces == 1
+        assert statistics.recomputes == report.retraces
+        temperature = model.nodes.get_T(1)
+        emitted = 5.670374419e-8 * paint_emissivity(temperature) * (temperature**4 - T_SPACE**4)
+        assert emitted == pytest.approx(DISSIPATION, rel=1e-5)
 
     def test_a_threshold_per_node_is_accepted(self):
         device = rad.Device.create()

@@ -182,6 +182,21 @@ inline void register_retracer(nb::module_& m) {
              "the mean of its lowest and highest emissivity,")
       .value("HIGH", rad::PatternState::HIGH, "its highest emissivity.");
 
+  nb::enum_<rad::RetraceMethod>(
+      m, "RetraceMethod", "How a RadiativeRetracer brings the couplings to new emissivities.")
+      .value("TRACE", rad::RetraceMethod::TRACE,
+             "Trace the geometry again on the device: each update costs a full "
+             "trace and brings rays of its own.")
+      .value("GEBHART", rad::RetraceMethod::GEBHART,
+             "Trace once, in initialize(), where the light goes when no face "
+             "reflects diffusely (the specular reflections and transmissions, "
+             "which do not depend on the emissivities), then solve the "
+             "radiosity equations for each set of emissivities: no new trace "
+             "and no new noise. A face sends out what it reflects diffusely "
+             "evenly over its area, where the trace sends it from each hit: on "
+             "faces large compared with how their irradiation varies the two "
+             "differ by more than the ray noise.");
+
   nb::class_<rad::RetracerStatistics>(
       m, "RetracerStatistics", "What a RadiativeRetracer has done since its last initialize().")
       .def_ro("initialize_traces", &rad::RetracerStatistics::initialize_traces,
@@ -220,7 +235,18 @@ inline void register_retracer(nb::module_& m) {
               "Wall time of every retrace since initialize(), those of "
               "initialize() not included [s].")
       .def_ro("last_trace", &rad::RetracerStatistics::last_trace,
-              "The ray statistics of the last trace (TraceStats).");
+              "The ray statistics of the last trace (TraceStats).")
+      .def_ro("recomputes", &rad::RetracerStatistics::recomputes,
+              "RetraceMethod.GEBHART: the recomputes since initialize(), those of "
+              "initialize() not included.")
+      .def_ro("variable_faces", &rad::RetracerStatistics::variable_faces,
+              "RetraceMethod.GEBHART: the faces whose emissivity changes, which "
+              "each recompute solves for.")
+      .def_ro("eliminated_faces", &rad::RetracerStatistics::eliminated_faces,
+              "RetraceMethod.GEBHART: the faces of fixed emissivity that reflect, "
+              "eliminated once by initialize().")
+      .def_ro("initialize_time", &rad::RetracerStatistics::initialize_time,
+              "Wall time of initialize() [s].");
 
   nb::class_<rad::RadiativeRetracer, pycanha::solvers::Retracer>(
       m, "RadiativeRetracer",
@@ -246,12 +272,12 @@ inline void register_retracer(nb::module_& m) {
              const rad::TraceSettings& trace, const rad::AccumConfig& accum,
              std::set<rad::PatternState> pattern_states,
              rad::RadiativeRetracer::RetraceThreshold retrace_dT, bool write_back,
-             std::optional<double> retrace_d_emissivity) {
+             std::optional<double> retrace_d_emissivity, rad::RetraceMethod method) {
             new (self) rad::RadiativeRetracer(device, geometry, shared_model(std::move(tmm)),
                                               space_node, trace, accum,
                                               std::move(pattern_states),
                                               std::move(retrace_dT), write_back,
-                                              retrace_d_emissivity);
+                                              retrace_d_emissivity, method);
           },
           "device"_a, "gmm"_a, "tmm"_a, "space_node"_a,
           "trace"_a = rad::TraceSettings{}, "accum"_a = rad::AccumConfig{},
@@ -259,7 +285,8 @@ inline void register_retracer(nb::module_& m) {
               std::set<rad::PatternState>{rad::PatternState::LOW, rad::PatternState::MID,
                                           rad::PatternState::HIGH},
           "retrace_dT"_a = 0.0, "write_back"_a = true,
-          "retrace_d_emissivity"_a.none() = 0.0, nb::keep_alive<1, 2>(),
+          "retrace_d_emissivity"_a.none() = 0.0, "method"_a = rad::RetraceMethod::TRACE,
+          nb::keep_alive<1, 2>(),
           "Build the retracer's scene from the geometry model gmm (read here "
           "only: later changes are not seen) for the thermal model tmm, with "
           "space_node as the space node. device must outlive the retracer. "
@@ -275,9 +302,10 @@ inline void register_retracer(nb::module_& m) {
           "change of an emissivity. retrace_d_emissivity=None checks every node "
           "owning an active face on its temperature alone. With write_back, "
           "the end of a solve inserts the couplings of the last trace that had "
-          "no slot into the model, which then needs initialize() again. Raises "
-          "ValueError for a negative threshold, an empty geometry or one the "
-          "scene refuses.")
+          "no slot into the model, which then needs initialize() again. method "
+          "says how the couplings follow the emissivities (RetraceMethod; "
+          "TRACE by default). Raises ValueError for a negative threshold, an "
+          "empty geometry or one the scene refuses.")
       .def("initialize", &rad::RadiativeRetracer::initialize,
            nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(),
            "Check the model and the tables, trace at the pattern states and at "
@@ -313,6 +341,8 @@ inline void register_retracer(nb::module_& m) {
           "The emissivity threshold, relative to the emissivity at the last "
           "trace, or None when the nodes are checked on their temperature "
           "alone.")
+      .def_prop_ro("method", &rad::RadiativeRetracer::method,
+                   "How the couplings follow the emissivities (RetraceMethod).")
       .def_prop_ro("write_back", &rad::RadiativeRetracer::write_back,
                    "Whether the end of a solve writes the overflow couplings "
                    "into the model.")
