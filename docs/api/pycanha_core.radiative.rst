@@ -149,6 +149,44 @@ columns.
    :members:
    :exclude-members: __dict__, __weakref__, __module__
 
+Couplings that follow the temperature
+-------------------------------------
+
+With a temperature-dependent emissivity, the radiative couplings depend on the
+solution. A :class:`RadiativeRetracer` traces them again during the solve.
+
+.. code-block:: python
+
+   options = pcc.radiative.RetracerOptions(retrace_dT=5.0)  # [K]
+   retracer = pcc.radiative.RadiativeRetracer(device, tm.gmm, tm.tmm, space_node, options)
+   retracer.initialize()
+   solver.set_retracer(retracer)
+   solver.initialize()
+   solver.solve()
+
+.. autoclass:: RadiativeRetracer
+   :members:
+   :special-members: __init__
+   :show-inheritance:
+   :exclude-members: __dict__, __weakref__, __module__
+
+.. autoclass:: RetracerOptions
+   :members:
+   :special-members: __init__
+   :exclude-members: __dict__, __weakref__, __module__
+
+.. autoclass:: RetracerStatistics
+   :members:
+   :exclude-members: __dict__, __weakref__, __module__
+
+.. autoclass:: PatternState
+   :members:
+   :undoc-members:
+
+.. autoclass:: RetraceMethod
+   :members:
+   :undoc-members:
+
 Memory sizing
 -------------
 
@@ -158,28 +196,6 @@ Memory sizing
 
 .. autofunction:: estimate_memory
 .. autofunction:: estimate_node_memory
-
-Temperature-dependent emissivity
---------------------------------
-
-A :class:`RadiativeRetracer` attached to a solver
-(:meth:`pycanha_core.solvers.Solver.set_retracer`) traces the IR couplings
-again as the temperatures move, with the emissivity of each face read from the
-table its material names
-(:attr:`pycanha_core.gmm.OpticalMaterial.emissivity_ir_table`).
-
-.. autoclass:: RadiativeRetracer
-   :members:
-   :special-members: __init__
-   :exclude-members: __dict__, __weakref__, __module__
-
-.. autoclass:: PatternState
-   :members:
-   :undoc-members:
-
-.. autoclass:: RetracerStatistics
-   :members:
-   :exclude-members: __dict__, __weakref__, __module__
 
 Gebhart services (CPU)
 ----------------------

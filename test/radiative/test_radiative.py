@@ -57,13 +57,12 @@ class TestModuleSurface:
             assert isinstance(info.index, int)
 
     def test_enums_present(self):
-        assert rad.PartKind.Spacecraft != rad.PartKind.CelestialBody
-        assert rad.PartKind.Articulated is not None
-        assert rad.Band.IR != rad.Band.Solar
-        assert rad.AccumLayout.Dense != rad.AccumLayout.Tiled
-        # NONE rather than None: the C++ enumerator's name is a Python keyword.
-        assert rad.TriangulationMode.NONE != rad.TriangulationMode.RayDensity
-        assert rad.TriangulationMode.ConstrainedLeastSquares is not None
+        assert rad.PartKind.SPACECRAFT != rad.PartKind.CELESTIAL_BODY
+        assert rad.PartKind.ARTICULATED is not None
+        assert rad.Band.IR != rad.Band.SOLAR
+        assert rad.AccumLayout.DENSE != rad.AccumLayout.TILED
+        assert rad.TriangulationMode.NONE != rad.TriangulationMode.RAY_DENSITY
+        assert rad.TriangulationMode.CONSTRAINED_LEAST_SQUARES is not None
 
     def test_virtual_bucket_column_constants(self):
         # Every matrix result appends these columns after the real faces.
@@ -114,23 +113,23 @@ class TestValueTypes:
         assert s.normal_emission is False
 
     def test_trace_settings_solar_source(self):
-        assert rad.TraceSettings().solar_source == rad.SolarSource.FaceSamples
-        s = rad.TraceSettings(rays_per_face=1 << 20, solar_source=rad.SolarSource.SunPlane)
-        assert s.solar_source == rad.SolarSource.SunPlane
-        s.solar_source = rad.SolarSource.FaceSamples
-        assert s.solar_source == rad.SolarSource.FaceSamples
+        assert rad.TraceSettings().solar_source == rad.SolarSource.FACE_SAMPLES
+        s = rad.TraceSettings(rays_per_face=1 << 20, solar_source=rad.SolarSource.SUN_PLANE)
+        assert s.solar_source == rad.SolarSource.SUN_PLANE
+        s.solar_source = rad.SolarSource.FACE_SAMPLES
+        assert s.solar_source == rad.SolarSource.FACE_SAMPLES
 
     def test_trace_settings_sun_grid_and_solar_diffuse(self):
-        assert rad.TraceSettings().solar_diffuse == rad.SolarDiffuse.Trace
+        assert rad.TraceSettings().solar_diffuse == rad.SolarDiffuse.TRACE
         s = rad.TraceSettings(
             rays_per_face=1 << 20,
-            solar_source=rad.SolarSource.SunGrid,
-            solar_diffuse=rad.SolarDiffuse.Tally,
+            solar_source=rad.SolarSource.SUN_GRID,
+            solar_diffuse=rad.SolarDiffuse.TALLY,
         )
-        assert s.solar_source == rad.SolarSource.SunGrid
-        assert s.solar_diffuse == rad.SolarDiffuse.Tally
-        s.solar_diffuse = rad.SolarDiffuse.Trace
-        assert s.solar_diffuse == rad.SolarDiffuse.Trace
+        assert s.solar_source == rad.SolarSource.SUN_GRID
+        assert s.solar_diffuse == rad.SolarDiffuse.TALLY
+        s.solar_diffuse = rad.SolarDiffuse.TRACE
+        assert s.solar_diffuse == rad.SolarDiffuse.TRACE
 
     def test_solar_state(self):
         sun = rad.SolarState(np.array([0.0, 0.0, -1.0]), 1361.0)
@@ -140,27 +139,27 @@ class TestValueTypes:
         assert sun.irradiance == 1322.0
 
     def test_accum_config(self):
-        c = rad.AccumConfig(layout=rad.AccumLayout.Tiled, tile_rows=64)
-        assert c.layout == rad.AccumLayout.Tiled
+        c = rad.AccumConfig(layout=rad.AccumLayout.TILED, tile_rows=64)
+        assert c.layout == rad.AccumLayout.TILED
         assert c.tile_rows == 64
         # The default triangulation travels with a default-built config.
-        assert c.triangulation.mode == rad.TriangulationMode.RayDensity
+        assert c.triangulation.mode == rad.TriangulationMode.RAY_DENSITY
 
     def test_triangulation_config_defaults(self):
         t = rad.TriangulationConfig()
-        assert t.mode == rad.TriangulationMode.RayDensity
+        assert t.mode == rad.TriangulationMode.RAY_DENSITY
         assert t.exponent == pytest.approx(0.4)
         assert t.keep_full_matrix is False
         assert t.area_weights is False
 
     def test_triangulation_config_travels_into_accum_config(self):
         t = rad.TriangulationConfig(
-            mode=rad.TriangulationMode.ConstrainedLeastSquares,
+            mode=rad.TriangulationMode.CONSTRAINED_LEAST_SQUARES,
             keep_full_matrix=True,
             area_weights=True,
         )
         c = rad.AccumConfig(triangulation=t)
-        assert c.triangulation.mode == rad.TriangulationMode.ConstrainedLeastSquares
+        assert c.triangulation.mode == rad.TriangulationMode.CONSTRAINED_LEAST_SQUARES
         assert c.triangulation.keep_full_matrix is True
         assert c.triangulation.area_weights is True
         c.triangulation = rad.TriangulationConfig(exponent=1.0)
@@ -309,22 +308,22 @@ class TestCouplingCutoff:
     def test_defaults_are_off(self):
         cutoff = rad.CouplingCutoff()
         assert cutoff.fraction == 0.0
-        assert cutoff.limit == rad.CutoffLimit.AtMost
-        assert cutoff.pair_rule == rad.CutoffPairRule.EitherFace
-        assert cutoff.remainder == rad.CutoffRemainder.Lost
-        assert cutoff.stage == rad.CutoffStage.BeforeCombining
+        assert cutoff.limit == rad.CutoffLimit.AT_MOST
+        assert cutoff.pair_rule == rad.CutoffPairRule.EITHER_FACE
+        assert cutoff.remainder == rad.CutoffRemainder.LOST
+        assert cutoff.stage == rad.CutoffStage.BEFORE_COMBINING
         assert rad.AccumConfig().cutoff.fraction == 0.0
 
     def test_cutoff_travels_into_accum_config(self):
         config = rad.AccumConfig(
             cutoff=rad.CouplingCutoff(
-                fraction=0.005, pair_rule=rad.CutoffPairRule.BothFaces
+                fraction=0.005, pair_rule=rad.CutoffPairRule.BOTH_FACES
             )
         )
         assert config.cutoff.fraction == pytest.approx(0.005)
-        assert config.cutoff.pair_rule == rad.CutoffPairRule.BothFaces
-        config.cutoff = rad.CouplingCutoff(limit=rad.CutoffLimit.AtLeast)
-        assert config.cutoff.limit == rad.CutoffLimit.AtLeast
+        assert config.cutoff.pair_rule == rad.CutoffPairRule.BOTH_FACES
+        config.cutoff = rad.CouplingCutoff(limit=rad.CutoffLimit.AT_LEAST)
+        assert config.cutoff.limit == rad.CutoffLimit.AT_LEAST
 
     def test_default_rule_on_four_faces(self):
         matrix = _csr(self._FOUR_FACES)
@@ -362,7 +361,7 @@ class TestCouplingCutoff:
         cut, summary = rad.cut_couplings(
             nodes,
             rad.CouplingCutoff(
-                fraction=0.25, remainder=rad.CutoffRemainder.Space
+                fraction=0.25, remainder=rad.CutoffRemainder.SPACE
             ),
             space_node=2,
         )
@@ -393,7 +392,7 @@ class TestCouplingCutoff:
             rad.cut_couplings(
                 _csr([[0.0, 1.0], [0.0, 0.0]]),
                 rad.CouplingCutoff(
-                    fraction=0.1, remainder=rad.CutoffRemainder.Space
+                    fraction=0.1, remainder=rad.CutoffRemainder.SPACE
                 ),
             )
 
@@ -467,13 +466,13 @@ class TestGebhart:
         dense[0, 0], dense[0, 1], dense[1, 1] = 0.05, 0.1, 0.02
         dense[0, 3], dense[1, 3] = 0.35, 0.38
         absorbed = rad.absorb_diffuse_sources(
-            csr_matrix(dense), rad.Band.Solar, table, areas, np.array([2.0, 4.0, 0.0])
+            csr_matrix(dense), rad.Band.SOLAR, table, areas, np.array([2.0, 4.0, 0.0])
         )
         np.testing.assert_allclose(absorbed, [1.0, 0.56, 0.0], rtol=1e-12)
         # The face that absorbs nothing cannot send light out.
         with pytest.raises(ValueError):
             rad.absorb_diffuse_sources(
-                csr_matrix(dense), rad.Band.Solar, table, areas, np.array([0.0, 0.0, 1.0])
+                csr_matrix(dense), rad.Band.SOLAR, table, areas, np.array([0.0, 0.0, 1.0])
             )
 
     def test_gebhart_factors_accepts_bucket_carrying_vf(self):
@@ -671,7 +670,7 @@ class TestViewFactorEndToEnd:
 
         tiled = rad.estimate_memory(
             scene,
-            rad.AccumConfig(layout=rad.AccumLayout.Tiled, tile_rows=1),
+            rad.AccumConfig(layout=rad.AccumLayout.TILED, tile_rows=1),
         )
         assert tiled.host_bytes_block == tiled.gpu_bytes_per_tile_row
 
@@ -693,6 +692,14 @@ class TestViewFactorEndToEnd:
         np.testing.assert_allclose(
             np.asarray(scene.materials().properties)[:, 0], 0.5
         )
+
+    def test_materials_is_a_copy(self):
+        model = _build_panel_model()
+        scene = rad.RadiativeScene(rad.Device.create(), model.mesh_parts(), model.material_table())
+        table = scene.materials()
+        before = np.array(table.properties)
+        table.properties = np.zeros_like(before)
+        np.testing.assert_array_equal(scene.materials().properties, before)
 
 
 @pytest.mark.skipif(
@@ -743,7 +750,7 @@ class TestExchangeEndToEnd:
         scene = rad.RadiativeScene(
             device, model.mesh_parts(), model.material_table()
         )
-        acc = rad.ExchangeAccumulator(scene, rad.Band.Solar)
+        acc = rad.ExchangeAccumulator(scene, rad.Band.SOLAR)
         scene.accumulate_exchange(
             acc, rad.TraceSettings(rays_per_face=256, seed=0)
         )
@@ -1156,7 +1163,7 @@ class TestEscapeTallyEndToEnd:
         tiled = rad.ExchangeAccumulator(
             scene,
             rad.Band.IR,
-            rad.AccumConfig(layout=rad.AccumLayout.Tiled, tile_rows=1),
+            rad.AccumConfig(layout=rad.AccumLayout.TILED, tile_rows=1),
             escape,
         )
         for acc in (plain, dense, tiled):
@@ -1223,8 +1230,8 @@ class TestEscapeTallyEndToEnd:
         model = _build_facing_panels_model()
         parts = model.mesh_parts(["panel_b"])
         for part in parts:
-            if part.kind == rad.PartKind.Articulated:
-                part.kind = rad.PartKind.CelestialBody
+            if part.kind == rad.PartKind.ARTICULATED:
+                part.kind = rad.PartKind.CELESTIAL_BODY
         with_planet = rad.RadiativeScene(rad.Device.create(), parts, model.material_table())
         rad.ExchangeAccumulator(with_planet, rad.Band.IR)
         with pytest.raises(ValueError):
@@ -1248,7 +1255,7 @@ class TestEscapeTallyEndToEnd:
         assert dense.host_bytes_escape_rows == 0
         tiled = rad.estimate_memory(
             scene,
-            rad.AccumConfig(layout=rad.AccumLayout.Tiled, tile_rows=1),
+            rad.AccumConfig(layout=rad.AccumLayout.TILED, tile_rows=1),
             rad.EscapeTallyConfig(16),
         )
         assert tiled.gpu_bytes_escape == row

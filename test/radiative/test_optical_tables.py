@@ -90,12 +90,12 @@ class TestOpticalTables:
         flat = rad.materials_at_temperatures(
             materials(), np.full(4, 320.0), parameters(alpha=(0.3, 0.3))
         )
-        same = rad.rescale_absorption(absorbed, traced, flat, rad.Band.Solar)
+        same = rad.rescale_absorption(absorbed, traced, flat, rad.Band.SOLAR)
         np.testing.assert_array_equal(same.absorbed, absorbed)
         assert same.bound == 0.0
 
         now = rad.materials_at_temperatures(materials(), np.full(4, 320.0), parameters())
-        result = rad.rescale_absorption(absorbed, traced, now, rad.Band.Solar)
+        result = rad.rescale_absorption(absorbed, traced, now, rad.Band.SOLAR)
         a0, a1 = float(traced.properties[0, 3]), float(now.properties[0, 3])
         np.testing.assert_allclose(result.absorbed[:2], absorbed[:2] * a1 / a0, rtol=1e-15)
         assert result.absorbed[2] == absorbed[2]
@@ -106,4 +106,4 @@ class TestOpticalTables:
         properties[2, 4] = 0.1
         moved.properties = properties
         with pytest.raises(ValueError, match="only the absorptance"):
-            rad.rescale_absorption(absorbed, traced, moved, rad.Band.Solar)
+            rad.rescale_absorption(absorbed, traced, moved, rad.Band.SOLAR)

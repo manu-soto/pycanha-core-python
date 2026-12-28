@@ -76,8 +76,18 @@ class TestNetworkPart:
         nodes = model.nodes
         assert nodes.get_T(101) == 300.0
         assert nodes.get_fz(101) == pytest.approx(2.0)
-        with pytest.raises(ValueError):
-            cond.commit_network_parts(model, parts)
+        # A second commit writes the same network again.
+        again = cond.commit_network_parts(model, parts)
+        assert again.nodes_created == 24
+        assert nodes.num_nodes == 24
+        assert nodes.get_T(101) == 300.0
+
+        # A node number of the user refuses the commit whole.
+        taken = pcc.tmm.ThermalMathematicalModel("taken")
+        taken.add_node(101)
+        with pytest.raises(ValueError, match="101"):
+            cond.commit_network_parts(taken, parts)
+        assert taken.nodes.num_nodes == 1
 
     def test_node_areas_on_demand(self):
         model = pcc.tmm.ThermalModel("areas")
@@ -90,8 +100,8 @@ class TestNetworkPart:
         assert sum(model.tmm.nodes.get_a(node) for node in range(1, 13)) == pytest.approx(1.0)
 
     def test_new_diagnostic_codes(self):
-        assert cond.diagnostic_code_name(cond.DiagnosticCode.CutFacePairs) == "CutFacePairs"
-        assert cond.diagnostic_code_name(cond.DiagnosticCode.UncoupledNodes) == "UncoupledNodes"
+        assert cond.diagnostic_code_name(cond.DiagnosticCode.CUT_FACE_PAIRS) == "CutFacePairs"
+        assert cond.diagnostic_code_name(cond.DiagnosticCode.UNCOUPLED_NODES) == "UncoupledNodes"
 
 
 class TestNetworkPartSides:

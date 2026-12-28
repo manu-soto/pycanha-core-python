@@ -15,11 +15,14 @@
 #include <nanobind/stl/string_view.h>
 #include <nanobind/stl/vector.h>
 
-#include "bindings/parameters/parameters.hpp"
+#include "bindings/parameters/callables.hpp"
+#include "bindings/solvers/registry.hpp"
 #include "bindings/tmm/bulk.hpp"
 #include "bindings/tmm/couplings.hpp"
-#include "bindings/tmm/submodels.hpp"
+#include "bindings/tmm/thermalnetwork.hpp"
 #include "bindings/utils/logger.hpp"
+#include "bindings/utils/ownership.hpp"
+#include "bindings/utils/value_eq.hpp"
 #include "pycanha-core/conduction/options.hpp"
 #include "pycanha-core/globals.hpp"
 #include "pycanha-core/io/esatan.hpp"
@@ -33,6 +36,7 @@
 #include "pycanha-core/thermaldata/thermaldata.hpp"
 #include "pycanha-core/tmm/bulk.hpp"
 #include "pycanha-core/tmm/conductivecouplings.hpp"
+#include "pycanha-core/tmm/modelstatus.hpp"
 #include "pycanha-core/tmm/coupling.hpp"
 #include "pycanha-core/tmm/heaters.hpp"
 #include "pycanha-core/tmm/onewaycouplings.hpp"
@@ -84,221 +88,196 @@ inline void register_thermal_data(nb::module_ &m) {
 
 inline void register_entities_helper(nb::module_ &m) {
   using pycanha::EntitiesHelper;
+  const char *one_node_doc = "The same for a node of a submodel, given by its id.";
 
   nb::class_<EntitiesHelper>(
       m, "EntitiesHelper",
       "Structured helper for constructing thermal entities\n"
       "without manually passing the network.")
       .def("attribute",
-           nb::overload_cast<std::string_view, pycanha::NodeNum>(
+           nb::overload_cast<std::string_view, NodeNum>(
                &EntitiesHelper::attribute, nb::const_),
-           "token"_a, "node_num"_a,
+           "token"_a, "node_num"_a, nb::keep_alive<0, 1>(),
            "Create an entity from an attribute token and node number.")
+      .def("temperature",
+           nb::overload_cast<NodeNum>(&EntitiesHelper::temperature, nb::const_),
+           "node_num"_a, nb::keep_alive<0, 1>(),
+           "Create a temperature entity for a node.")
+      .def("capacity",
+           nb::overload_cast<NodeNum>(&EntitiesHelper::capacity, nb::const_),
+           "node_num"_a, nb::keep_alive<0, 1>(),
+           "Create a thermal-capacity entity for a node.")
+      .def("solar_heat",
+           nb::overload_cast<NodeNum>(&EntitiesHelper::solar_heat, nb::const_),
+           "node_num"_a, nb::keep_alive<0, 1>(),
+           "Create a solar-heat entity for a node.")
+      .def("albedo_heat",
+           nb::overload_cast<NodeNum>(&EntitiesHelper::albedo_heat, nb::const_),
+           "node_num"_a, nb::keep_alive<0, 1>(),
+           "Create an albedo-heat entity for a node.")
+      .def("earth_ir",
+           nb::overload_cast<NodeNum>(&EntitiesHelper::earth_ir, nb::const_),
+           "node_num"_a, nb::keep_alive<0, 1>(),
+           "Create an Earth-IR entity for a node.")
+      .def("internal_heat",
+           nb::overload_cast<NodeNum>(&EntitiesHelper::internal_heat, nb::const_),
+           "node_num"_a, nb::keep_alive<0, 1>(),
+           "Create an internal-heat entity for a node.")
+      .def("other_heat",
+           nb::overload_cast<NodeNum>(&EntitiesHelper::other_heat, nb::const_),
+           "node_num"_a, nb::keep_alive<0, 1>(),
+           "Create an other-heat entity for a node.")
+      .def("conductive_coupling",
+           nb::overload_cast<NodeNum, NodeNum>(
+               &EntitiesHelper::conductive_coupling, nb::const_),
+           "node_num_1"_a, "node_num_2"_a, nb::keep_alive<0, 1>(),
+           "Create a conductive-coupling entity.")
+      .def("radiative_coupling",
+           nb::overload_cast<NodeNum, NodeNum>(
+               &EntitiesHelper::radiative_coupling, nb::const_),
+           "node_num_1"_a, "node_num_2"_a, nb::keep_alive<0, 1>(),
+           "Create a radiative-coupling entity.")
       .def("attribute",
-           nb::overload_cast<std::string_view, pycanha::NodeNum,
-                             pycanha::SubmodelId>(&EntitiesHelper::attribute,
-                                                  nb::const_),
-           "token"_a, "node_num"_a, "submodel"_a,
-           "Create an entity from an attribute token, for a node of a submodel.")
+           nb::overload_cast<std::string_view, NodeNum, SubmodelId>(
+               &EntitiesHelper::attribute, nb::const_),
+           "token"_a, "node_num"_a, nb::kw_only(), "submodel"_a,
+           nb::keep_alive<0, 1>(), one_node_doc)
       .def("temperature",
-           nb::overload_cast<pycanha::NodeNum>(&EntitiesHelper::temperature,
-                                               nb::const_),
-           "node_num"_a, "Create a temperature entity for a node.")
-      .def("temperature",
-           nb::overload_cast<pycanha::NodeNum, pycanha::SubmodelId>(
-               &EntitiesHelper::temperature, nb::const_),
-           "node_num"_a, "submodel"_a,
-           "Create a temperature entity for a node of a submodel.")
+           nb::overload_cast<NodeNum, SubmodelId>(&EntitiesHelper::temperature, nb::const_),
+           "node_num"_a, nb::kw_only(), "submodel"_a, nb::keep_alive<0, 1>(),
+           one_node_doc)
       .def("capacity",
-           nb::overload_cast<pycanha::NodeNum>(&EntitiesHelper::capacity,
-                                               nb::const_),
-           "node_num"_a, "Create a thermal-capacity entity for a node.")
-      .def("capacity",
-           nb::overload_cast<pycanha::NodeNum, pycanha::SubmodelId>(
-               &EntitiesHelper::capacity, nb::const_),
-           "node_num"_a, "submodel"_a,
-           "Create a thermal-capacity entity for a node of a submodel.")
+           nb::overload_cast<NodeNum, SubmodelId>(&EntitiesHelper::capacity, nb::const_),
+           "node_num"_a, nb::kw_only(), "submodel"_a, nb::keep_alive<0, 1>(),
+           one_node_doc)
       .def("solar_heat",
-           nb::overload_cast<pycanha::NodeNum>(&EntitiesHelper::solar_heat,
-                                               nb::const_),
-           "node_num"_a, "Create a solar-heat entity for a node.")
-      .def("solar_heat",
-           nb::overload_cast<pycanha::NodeNum, pycanha::SubmodelId>(
-               &EntitiesHelper::solar_heat, nb::const_),
-           "node_num"_a, "submodel"_a,
-           "Create a solar-heat entity for a node of a submodel.")
+           nb::overload_cast<NodeNum, SubmodelId>(&EntitiesHelper::solar_heat, nb::const_),
+           "node_num"_a, nb::kw_only(), "submodel"_a, nb::keep_alive<0, 1>(),
+           one_node_doc)
       .def("albedo_heat",
-           nb::overload_cast<pycanha::NodeNum>(&EntitiesHelper::albedo_heat,
-                                               nb::const_),
-           "node_num"_a, "Create a albedo-heat entity for a node.")
-      .def("albedo_heat",
-           nb::overload_cast<pycanha::NodeNum, pycanha::SubmodelId>(
-               &EntitiesHelper::albedo_heat, nb::const_),
-           "node_num"_a, "submodel"_a,
-           "Create a albedo-heat entity for a node of a submodel.")
+           nb::overload_cast<NodeNum, SubmodelId>(&EntitiesHelper::albedo_heat, nb::const_),
+           "node_num"_a, nb::kw_only(), "submodel"_a, nb::keep_alive<0, 1>(),
+           one_node_doc)
       .def("earth_ir",
-           nb::overload_cast<pycanha::NodeNum>(&EntitiesHelper::earth_ir,
-                                               nb::const_),
-           "node_num"_a, "Create a Earth-IR entity for a node.")
-      .def("earth_ir",
-           nb::overload_cast<pycanha::NodeNum, pycanha::SubmodelId>(
-               &EntitiesHelper::earth_ir, nb::const_),
-           "node_num"_a, "submodel"_a,
-           "Create a Earth-IR entity for a node of a submodel.")
+           nb::overload_cast<NodeNum, SubmodelId>(&EntitiesHelper::earth_ir, nb::const_),
+           "node_num"_a, nb::kw_only(), "submodel"_a, nb::keep_alive<0, 1>(),
+           one_node_doc)
       .def("internal_heat",
-           nb::overload_cast<pycanha::NodeNum>(&EntitiesHelper::internal_heat,
-                                               nb::const_),
-           "node_num"_a, "Create a internal-heat entity for a node.")
-      .def("internal_heat",
-           nb::overload_cast<pycanha::NodeNum, pycanha::SubmodelId>(
-               &EntitiesHelper::internal_heat, nb::const_),
-           "node_num"_a, "submodel"_a,
-           "Create a internal-heat entity for a node of a submodel.")
+           nb::overload_cast<NodeNum, SubmodelId>(&EntitiesHelper::internal_heat, nb::const_),
+           "node_num"_a, nb::kw_only(), "submodel"_a, nb::keep_alive<0, 1>(),
+           one_node_doc)
       .def("other_heat",
-           nb::overload_cast<pycanha::NodeNum>(&EntitiesHelper::other_heat,
-                                               nb::const_),
-           "node_num"_a, "Create a other-heat entity for a node.")
-      .def("other_heat",
-           nb::overload_cast<pycanha::NodeNum, pycanha::SubmodelId>(
-               &EntitiesHelper::other_heat, nb::const_),
-           "node_num"_a, "submodel"_a,
-           "Create a other-heat entity for a node of a submodel.")
+           nb::overload_cast<NodeNum, SubmodelId>(&EntitiesHelper::other_heat, nb::const_),
+           "node_num"_a, nb::kw_only(), "submodel"_a, nb::keep_alive<0, 1>(),
+           one_node_doc)
       .def("conductive_coupling",
-           nb::overload_cast<pycanha::NodeNum, pycanha::NodeNum>(
+           nb::overload_cast<NodeNum, NodeNum, SubmodelId, SubmodelId>(
                &EntitiesHelper::conductive_coupling, nb::const_),
-           "node_num_1"_a, "node_num_2"_a, "Create a conductive-coupling entity.")
-      .def("conductive_coupling",
-           nb::overload_cast<pycanha::NodeNum, pycanha::NodeNum,
-                             pycanha::SubmodelId, pycanha::SubmodelId>(
-               &EntitiesHelper::conductive_coupling, nb::const_),
-           "node_num_1"_a, "node_num_2"_a, "submodel_1"_a, "submodel_2"_a,
-           "Create a conductive-coupling entity between nodes of any submodels.")
+           "node_num_1"_a, "node_num_2"_a, nb::kw_only(), "submodel_1"_a,
+           "submodel_2"_a, nb::keep_alive<0, 1>(), coupling_sm_doc)
       .def("radiative_coupling",
-           nb::overload_cast<pycanha::NodeNum, pycanha::NodeNum>(
+           nb::overload_cast<NodeNum, NodeNum, SubmodelId, SubmodelId>(
                &EntitiesHelper::radiative_coupling, nb::const_),
-           "node_num_1"_a, "node_num_2"_a, "Create a radiative-coupling entity.")
-      .def("radiative_coupling",
-           nb::overload_cast<pycanha::NodeNum, pycanha::NodeNum,
-                             pycanha::SubmodelId, pycanha::SubmodelId>(
-               &EntitiesHelper::radiative_coupling, nb::const_),
-           "node_num_1"_a, "node_num_2"_a, "submodel_1"_a, "submodel_2"_a,
-           "Create a radiative-coupling entity between nodes of any submodels.")
+           "node_num_1"_a, "node_num_2"_a, nb::kw_only(), "submodel_1"_a,
+           "submodel_2"_a, nb::keep_alive<0, 1>(), coupling_sm_doc)
       .def("one_way_coupling", &EntitiesHelper::one_way_coupling,
-           "upstream"_a, "downstream"_a,
+           "upstream"_a, "downstream"_a, nb::keep_alive<0, 1>(),
            "Create a one-way-coupling entity GF(upstream, downstream); the "
            "order of the nodes is kept.");
 }
 
-// ThermalMathematicalModel stores Python callables inside C++ std::function
-// members, and its formulas may call Python functions (callable formulas),
-// holding strong references that Python's cyclic garbage collector cannot
-// see. A callback that (directly or through other objects) refers back to the
-// model creates an uncollectable cycle, so the model and everything it pins
-// would stay alive until interpreter shutdown, where nanobind reports them as
-// leaked. These GC hooks expose (tp_traverse) and release (tp_clear) those
-// hidden references so such cycles are collected normally.
-//
-// Each reference is visited by exactly one Python object, the one that owns
-// the C++ object holding it: a model created from Python visits its own; the
-// model a ThermalModel created is visited by the ThermalModel (its wrappers,
-// ThermalModel.tmm, own nothing); the functions of a Formulas created from
-// Python are visited by that Formulas (see python_formulas.hpp). Visiting a
-// reference twice would let the collector free objects still in use.
-namespace model_gc {
-
-template <typename Visit>
-int visit_model_functions(pycanha::ThermalMathematicalModel &model, Visit &&visit) {
+// Report and release what a model holds (see ownership.hpp): the functions of
+// its callbacks and callable formulas. A Formulas made in Python is reported
+// itself, and reports its functions.
+inline int visit_tmm(pycanha::ThermalMathematicalModel &model, visitproc visit, void *arg) {
   using FunctionCaster = nb::detail::type_caster<std::function<void()>>;
   for (const std::function<void()> *slot :
        {&model.python_extern_callback_solver_loop,
         &model.python_extern_callback_transient_time_change,
         &model.python_extern_callback_transient_after_timestep}) {
     if (const auto *wrapper = slot->target<FunctionCaster::pyfunc_wrapper_t>()) {
-      if (const int result = visit(wrapper->f); result != 0) {
-        return result;
-      }
+      Py_VISIT(wrapper->f);
     }
   }
-  if (!pycanha::bindings::parameters::held_from_python(model.formulas_ptr())) {
-    return pycanha::bindings::parameters::for_each_python_function(model.formulas(), visit);
+  if (PyObject *formulas = utils::python_object_of(model.formulas_ptr()); formulas != nullptr) {
+    Py_VISIT(formulas);
+    return 0;
   }
-  return 0;
+  return parameters::visit_functions(model.formulas(), visit, arg);
 }
 
-inline void release_model_functions(pycanha::ThermalMathematicalModel &model) {
+inline void clear_tmm(pycanha::ThermalMathematicalModel &model) {
   model.python_extern_callback_solver_loop = []() {};
   model.python_extern_callback_transient_time_change = []() {};
   model.python_extern_callback_transient_after_timestep = []() {};
-  if (!pycanha::bindings::parameters::held_from_python(model.formulas_ptr())) {
-    pycanha::bindings::parameters::release_python_functions(model.formulas());
+  if (utils::python_object_of(model.formulas_ptr()) == nullptr) {
+    parameters::clear_functions(model.formulas());
   }
-}
-
-// The model a ThermalModel created in C++, or null for one created from
-// Python (which its own Python object owns).
-inline pycanha::ThermalMathematicalModel *created_model(pycanha::ThermalModel &tm) {
-  const auto model = tm.solvers().tmm_ptr();
-  if (model == nullptr || pycanha::bindings::parameters::held_from_python(model)) {
-    return nullptr;
-  }
-  return model.get();
-}
-
-} // namespace model_gc
-
-inline int tmm_tp_traverse(PyObject *self, visitproc visit, void *arg) {
-  Py_VISIT(Py_TYPE(self));
-  if (!nb::inst_ready(self) || !pycanha::bindings::parameters::owns_its_object(self)) {
-    return 0;
-  }
-  return model_gc::visit_model_functions(*nb::inst_ptr<pycanha::ThermalMathematicalModel>(self),
-                                       [visit, arg](PyObject *function) {
-                                         Py_VISIT(function);
-                                         return 0;
-                                       });
-}
-
-inline int tmm_tp_clear(PyObject *self) {
-  if (nb::inst_ready(self) && pycanha::bindings::parameters::owns_its_object(self)) {
-    model_gc::release_model_functions(*nb::inst_ptr<pycanha::ThermalMathematicalModel>(self));
-  }
-  return 0;
 }
 
 inline PyType_Slot tmm_gc_slots[] = {
-    {Py_tp_traverse, reinterpret_cast<void *>(tmm_tp_traverse)},
-    {Py_tp_clear, reinterpret_cast<void *>(tmm_tp_clear)},
+    {Py_tp_traverse,
+     reinterpret_cast<void *>(utils::traverse<pycanha::ThermalMathematicalModel, visit_tmm>)},
+    {Py_tp_clear,
+     reinterpret_cast<void *>(utils::clear<pycanha::ThermalMathematicalModel, clear_tmm>)},
     {0, nullptr}};
 
-// GC hooks of ThermalModel: the Python callables of the model it created.
-inline int thermal_model_tp_traverse(PyObject *self, visitproc visit, void *arg) {
-  Py_VISIT(Py_TYPE(self));
-  if (!nb::inst_ready(self) || !pycanha::bindings::parameters::owns_its_object(self)) {
+// The same for a ThermalModel: its callbacks, and either the
+// ThermalMathematicalModel it was given, a Python object, or what the one it
+// made holds.
+inline int visit_thermal_model(pycanha::ThermalModel &model, visitproc visit, void *arg) {
+  if (const int result = solvers::visit_callbacks(model.callbacks(), visit, arg); result != 0) {
+    return result;
+  }
+  if (PyObject *tmm = utils::python_object_of(model.solvers().tmm_ptr()); tmm != nullptr) {
+    Py_VISIT(tmm);
     return 0;
   }
-  auto *model = model_gc::created_model(*nb::inst_ptr<pycanha::ThermalModel>(self));
-  if (model == nullptr) {
-    return 0;
-  }
-  return model_gc::visit_model_functions(*model, [visit, arg](PyObject *function) {
-    Py_VISIT(function);
-    return 0;
-  });
+  return visit_tmm(model.tmm(), visit, arg);
 }
 
-inline int thermal_model_tp_clear(PyObject *self) {
-  if (nb::inst_ready(self) && pycanha::bindings::parameters::owns_its_object(self)) {
-    if (auto *model = model_gc::created_model(*nb::inst_ptr<pycanha::ThermalModel>(self))) {
-      model_gc::release_model_functions(*model);
-    }
+inline void clear_thermal_model(pycanha::ThermalModel &model) {
+  solvers::clear_callbacks(model.callbacks());
+  if (utils::python_object_of(model.solvers().tmm_ptr()) == nullptr) {
+    clear_tmm(model.tmm());
   }
-  return 0;
 }
 
 inline PyType_Slot thermal_model_gc_slots[] = {
-    {Py_tp_traverse, reinterpret_cast<void *>(thermal_model_tp_traverse)},
-    {Py_tp_clear, reinterpret_cast<void *>(thermal_model_tp_clear)},
+    {Py_tp_traverse,
+     reinterpret_cast<void *>(utils::traverse<pycanha::ThermalModel, visit_thermal_model>)},
+    {Py_tp_clear,
+     reinterpret_cast<void *>(utils::clear<pycanha::ThermalModel, clear_thermal_model>)},
     {0, nullptr}};
+
+// Record who owns the parts of a new model.
+inline void record_tmm(nb::handle self) {
+  auto &model = *nb::inst_ptr<pycanha::ThermalMathematicalModel>(self);
+  if (utils::python_object_of(model.formulas_ptr()) == nullptr) {
+    utils::owners().add(self, {&model.formulas()});
+  }
+}
+
+inline void record_thermal_model(nb::handle self) {
+  auto &model = *nb::inst_ptr<pycanha::ThermalModel>(self);
+  utils::thermal_models().add(self, {&model.tmm()});
+  if (utils::python_object_of(model.solvers().tmm_ptr()) == nullptr) {
+    utils::owners().add(self, {&model.callbacks(), &model.tmm(), &model.formulas()});
+  } else {
+    utils::owners().add(self, {&model.callbacks()});
+  }
+}
+
+// A copy owns itself: Python has the only reference to it.
+inline void record_tmm_copy(nb::handle copy) {
+  utils::owners().add(copy, {nb::inst_ptr<pycanha::ThermalMathematicalModel>(copy)});
+  record_tmm(copy);
+}
+
+inline void record_thermal_model_copy(nb::handle copy) {
+  utils::owners().add(copy, {nb::inst_ptr<pycanha::ThermalModel>(copy)});
+  record_thermal_model(copy);
+}
 
 inline void register_thermal_model(nb::module_ &m) {
   using pycanha::CallbackRegistry;
@@ -310,18 +289,19 @@ inline void register_thermal_model(nb::module_ &m) {
   using pycanha::solvers::SolverRegistry;
   using pycanha::gmm::GeometryModel;
 
-  nb::class_<ThermalModel>(
+  nb::class_<ThermalModel> cls(
       m, "ThermalModel",
       "Top-level owner for the thermal model workflow.\n\n"
       "Owns the thermal model, geometry model, parameters,\n"
       "formulas, thermal data, solvers, and callbacks.",
-      nb::type_slots(thermal_model_gc_slots))
-      .def(nb::init<const std::string &>(), "model_name"_a,
+      nb::type_slots(thermal_model_gc_slots));
+  cls.def(nb::init<const std::string &>(), "model_name"_a,
+           nb::call_policy<utils::RecordSelf<record_thermal_model>>(),
            "Create a ThermalModel with default-owned subsystems.")
       .def(nb::init<std::string, std::shared_ptr<ThermalMathematicalModel>,
                     std::shared_ptr<GeometryModel>>(),
-           "model_name"_a, "tmm"_a, "gmm"_a, nb::keep_alive<1, 2>(),
-           nb::keep_alive<1, 3>(),
+           "model_name"_a, "tmm"_a, "gmm"_a,
+           nb::call_policy<utils::RecordSelf<record_thermal_model>>(),
            "Create a ThermalModel from existing TMM and GMM instances.")
       .def_prop_ro(
           "name",
@@ -349,7 +329,7 @@ inline void register_thermal_model(nb::module_ &m) {
       .def_prop_ro(
           "formulas",
           [](ThermalModel &self) -> Formulas & { return self.formulas(); },
-          nb::rv_policy::reference_internal,
+          nb::rv_policy::reference, nb::call_policy<utils::KeepOwner<Formulas>>(),
           "Reference to the owned Formulas collection.")
       .def_prop_ro(
           "thermal_data",
@@ -383,54 +363,69 @@ inline void register_thermal_model(nb::module_ &m) {
            "through-thickness conductors the conductively active ones imply. "
            "Capacities are exact for the geometry; nothing is triangulated "
            "unless an item is cut. The node area is not set: see "
-           "pycanha_core.conduction.assign_node_areas. Requires an empty tmm; "
-           "returns a TmmBuildReport. See pycanha_core.conduction.")
-      .def("flatten", nb::overload_cast<>(&ThermalModel::flatten),
-           "Move every submodel node to ROOT, see "
-           "ThermalMathematicalModel.flatten. Returns the FlattenMapping that "
-           "unflatten takes.")
-      .def(
-          "flatten",
-          [](ThermalModel &self,
-             const std::vector<pycanha::SubmodelId> &submodels,
-             const std::vector<pycanha::NodeNum> &offsets) {
-            return self.flatten(submodels, offsets);
-          },
-          "submodels"_a, "offsets"_a,
-          "flatten with explicit offsets: node n of submodels[i] becomes "
-          "offsets[i] + n.")
-      .def("unflatten", &ThermalModel::unflatten, "mapping"_a,
-           "Return to its submodel every ROOT node whose number the mapping "
-           "lists, see ThermalMathematicalModel.unflatten.")
-      .def("copy", &ThermalModel::copy, "new_name"_a = nb::none(),
-           "with_thermal_data"_a = false,
-           "An independent copy of the model and its geometry, see "
-           "ThermalMathematicalModel.copy. The copy has no solvers and no "
-           "callbacks.")
-      .def(
-          "flattened",
-          [](const ThermalModel &self,
-             const std::optional<std::string> &new_name,
-             bool with_thermal_data) {
-            return self.flattened(new_name, with_thermal_data);
-          },
-          "new_name"_a = nb::none(), "with_thermal_data"_a = false,
-          "A flattened copy of the model and its geometry, and its "
-          "FlattenMapping; this model is not changed.")
-      .def(
-          "flattened",
-          [](const ThermalModel &self,
-             const std::vector<pycanha::SubmodelId> &submodels,
-             const std::vector<pycanha::NodeNum> &offsets,
-             const std::optional<std::string> &new_name,
-             bool with_thermal_data) {
-            return self.flattened(submodels, offsets, new_name,
-                                  with_thermal_data);
-          },
-          "submodels"_a, "offsets"_a, "new_name"_a = nb::none(),
+           "pycanha_core.conduction.assign_node_areas. Returns a "
+           "TmmBuildReport.\n\n"
+           "A tmm that already holds nodes or conductive couplings is rebuilt: "
+           "the nodes, conductive couplings and formulas the builder made "
+           "before and no longer makes go, and the new ones come in; "
+           "everything of the user, of a file or of another generator stays. A "
+           "node the builder makes again keeps its type and temperature. Its "
+           "capacity and position, and the couplings the builder makes again, "
+           "take the builder's values unless the user or a file gave them. "
+           "options.existing says otherwise, and what to do with the couplings "
+           "and formulas of the user or a file that use what the builder no "
+           "longer makes, and with node numbers they also made: by default "
+           "both raise ValueError, listing them, and nothing is written.\n\n"
+           "When the same nodes and couplings result (another size, thickness "
+           "or material on the same mesh) only values are written, in place, "
+           "and a solver initialised before solves again without initialize(); "
+           "see TmmBuildReport.existing.in_place and Solver.is_initialized(). A "
+           "formula of the user on something the builder writes stays, and runs "
+           "again at the start of the next solve. A RadiativeRetracer reads the "
+           "geometry when it is made: after a change of shape, position or "
+           "optical properties, make a new one.");
+  bind_flatten_and_copy<record_thermal_model_copy>(cls);
+  cls.def("copy", &ThermalModel::copy, "new_name"_a = nb::none(),
           "with_thermal_data"_a = false,
-          "A flattened copy with the offset of each submodel given, and its "
-          "FlattenMapping; this model is not changed.");
+          nb::call_policy<utils::RecordCopy<record_thermal_model_copy>>(),
+          "An independent copy of the model and its geometry, see "
+          "ThermalMathematicalModel.copy(). Every object and material of the "
+          "geometry is copied; items that share a material share its copy. The "
+          "copy has no solvers and no callbacks.");
+}
+
+// The bulk coupling calls of a model: add_couplings of one of its coupling
+// containers, for int64 and int32 numbers, with and without submodels. The
+// int64 overloads come first, see bind_bulk_couplings.
+template <auto Container, typename Number>
+void bind_model_couplings_of(nb::class_<pycanha::ThermalMathematicalModel> &cls,
+                             const char *name) {
+  using pycanha::ThermalMathematicalModel;
+  cls.def(
+         name,
+         [](ThermalMathematicalModel &self, const InArray<Number> &node_1,
+            const InArray<Number> &node_2, const DoubleArray &values, CouplingMerge merge,
+            Origin source) {
+           return (self.*Container)().add_couplings(span_of(node_1), span_of(node_2),
+                                                    span_of(values), merge, source);
+         },
+         "node_1"_a, "node_2"_a, "values"_a, "merge"_a = CouplingMerge::OVERWRITE,
+         nb::kw_only(), "source"_a = Origin::user, nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_couplings_doc)
+      .def(
+          name,
+          [](ThermalMathematicalModel &self, const InArray<Number> &node_1,
+             const InArray<Number> &node_2, const DoubleArray &values, CouplingMerge merge,
+             const SubmodelArg &submodel_1, const SubmodelArg &submodel_2, Origin source) {
+            return with_submodels(submodel_1, submodel_2, node_1.shape(0),
+                                  [&](const auto &ids_1, const auto &ids_2) {
+                                    return (self.*Container)().add_couplings(
+                                        span_of(node_1), span_of(node_2), span_of(values),
+                                        merge, ids_1, ids_2, source);
+                                  });
+          },
+          "node_1"_a, "node_2"_a, "values"_a, "merge"_a = CouplingMerge::OVERWRITE,
+          nb::kw_only(), "submodel_1"_a, "submodel_2"_a, "source"_a = Origin::user,
+          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_couplings_sm_doc);
 }
 
 inline void register_thermal_mathematical_model(nb::module_ &m) {
@@ -450,20 +445,41 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
   using pycanha::ThermalNetwork;
   using pycanha::solvers::SolverRegistry;
 
-  using PairFlowMethod =
-      double (ThermalMathematicalModel::*)(pycanha::Index, pycanha::Index);
-  using GroupFlowMethod = double (ThermalMathematicalModel::*)(
-      const std::vector<pycanha::Index> &, const std::vector<pycanha::Index> &);
-
   register_entities_helper(m);
+
+  using pycanha::ModelStatus;
+  nb::class_<ModelStatus> status(
+      m, "ModelStatus",
+      "The counters of what solvers and compiled formulas are built on, as "
+      "ThermalMathematicalModel.status() gives them.\n\n"
+      "A counter grows when its part changes and never goes back. New values "
+      "(of couplings, capacities, temperatures, loads or parameters) move "
+      "none. Two equal statuses of one model therefore mean that everything "
+      "built on the first still holds.");
+  status
+      .def_ro("structure", &ModelStatus::structure,
+              "The StructureVersions of the nodes and the stored couplings.")
+      .def_ro("formulas", &ModelStatus::formulas,
+              "The formulas added, removed or moved (see "
+              "Formulas.structure_version()).")
+      .def_ro("parameters", &ModelStatus::parameters,
+              "The parameters and tables added, removed or resized (see "
+              "Parameters.get_structure_version()).");
+  utils::def_value_eq<ModelStatus>(status);
 
   nb::class_<ESATANReader>(m, "ESATANReader",
                            "Reader for ESATAN TMD thermal model files.")
       .def(nb::init<ThermalMathematicalModel &>(), "model"_a,
            nb::keep_alive<1, 2>(),
            "Create a reader bound to a ThermalMathematicalModel.")
-      .def("read_tmd", &ESATANReader::read_tmd, "filepath"_a, nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(),
-           "Read an ESATAN TMD file into the associated model.")
+      .def(
+          "read_tmd",
+          [](ESATANReader &self, const std::string &filepath) {
+            utils::read_tmd_file(filepath, [&] { self.read_tmd(filepath); });
+          },
+          "filepath"_a, nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(),
+          "Read an ESATAN TMD file into the associated model. Raises RuntimeError for a "
+          "file that cannot be read.")
       .def_rw("verbose", &ESATANReader::verbose,
               "Enable verbose logging during file reading.");
 
@@ -475,6 +491,7 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
       "solver callbacks. Non-copyable.",
       nb::type_slots(tmm_gc_slots));
   cls.def(nb::init<std::string>(), "model_name"_a,
+           nb::call_policy<utils::RecordSelf<record_tmm>>(),
            "Create a model with an empty network.")
       .def(nb::init<std::string, std::shared_ptr<ThermalNetwork>,
                     std::shared_ptr<Parameters>, std::shared_ptr<Formulas>,
@@ -561,7 +578,7 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
           [](ThermalMathematicalModel &self) -> Formulas & {
             return self.formulas();
           },
-          nb::rv_policy::reference_internal,
+          nb::rv_policy::reference, nb::call_policy<utils::KeepOwner<Formulas>>(),
           "Reference to the Formulas collection.")
       .def_prop_ro(
           "thermal_data",
@@ -584,6 +601,10 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
           },
           nb::rv_policy::reference_internal,
           "Reference to the associated SolverRegistry.")
+      .def("status", &ThermalMathematicalModel::status,
+           "The counters of the model as it is now (see ModelStatus): its nodes, "
+           "couplings, formulas and parameters. To know whether a solver must be "
+           "initialised again, ask the solver: Solver.is_initialized().")
       .def("structure_versions", &ThermalMathematicalModel::structure_versions,
            "Structure versions of the nodes and of the conductive, radiative "
            "and one-way couplings (see StructureVersions). Solvers compare "
@@ -603,96 +624,27 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
           "node"_a, "Add a Node object to the model.")
       .def(
           "add_node",
-          [](ThermalMathematicalModel &self, pycanha::NodeNum node_num) {
-            self.add_node(static_cast<Index>(node_num));
+          [](ThermalMathematicalModel &self, const Node &node, SubmodelId submodel) {
+            self.add_node(node, submodel);
+          },
+          "node"_a, nb::kw_only(), "submodel"_a, "Add a Node object to a submodel.")
+      .def(
+          "add_node",
+          [](ThermalMathematicalModel &self, Index node_num) {
+            self.add_node(node_num);
           },
           "node_num"_a, "Add a default node by user node number.")
       .def(
           "add_node",
-          [](ThermalMathematicalModel &self, const Node &node,
-             pycanha::SubmodelId submodel) { self.add_node(node, submodel); },
-          "node"_a, "submodel"_a,
-          "Add a Node object to a submodel (0 is ROOT).")
-      .def(
-          "add_node",
-          [](ThermalMathematicalModel &self, pycanha::NodeNum node_num,
-             pycanha::SubmodelId submodel) {
+          [](ThermalMathematicalModel &self, NodeNum node_num, SubmodelId submodel) {
             self.add_node(node_num, submodel);
           },
-          "node_num"_a, "submodel"_a,
-          "Add a default node to a submodel by its number there.")
-      .def("add_submodel", &ThermalMathematicalModel::add_submodel, "name"_a,
-           "Add an empty submodel and return its id (1, 2, ...). Names are "
-           "case-insensitive and stored in lower case; they start with a "
-           "letter and hold only letters, digits and '_'; 'root' is ROOT's.")
-      .def("rename_submodel", &ThermalMathematicalModel::rename_submodel,
-           "submodel"_a, "name"_a, "Rename a submodel; its id and nodes stay.")
-      .def("remove_submodel", &ThermalMathematicalModel::remove_submodel,
-           "submodel"_a,
-           "Remove a submodel with all its nodes and their couplings.")
-      .def("submodel_id", &ThermalMathematicalModel::submodel_id, "name"_a,
-           "The id of a submodel name (any case), or None; 'root' gives 0.")
-      .def("submodel_name", &ThermalMathematicalModel::submodel_name,
-           "submodel"_a, "The stored (lower-case) name of a submodel.")
-      .def("submodel_ids", &ThermalMathematicalModel::submodel_ids,
-           "Every existing submodel id, ROOT (0) first.")
-      .def("flatten",
-           nb::overload_cast<>(&ThermalMathematicalModel::flatten),
-           "Move the nodes of every submodel to ROOT, for tools without "
-           "submodels: node n of the j-th submodel becomes j * 10**k + n, k "
-           "the number of digits of the largest |number|. Couplings and "
-           "formulas follow their nodes; the submodels stay registered, "
-           "empty. Returns the FlattenMapping that unflatten takes.")
-      .def(
-          "flatten",
-          [](ThermalMathematicalModel &self,
-             const std::vector<pycanha::SubmodelId> &submodels,
-             const std::vector<pycanha::NodeNum> &offsets) {
-            return self.flatten(submodels, offsets);
-          },
-          "submodels"_a, "offsets"_a,
-          "flatten with explicit offsets: node n of submodels[i] becomes "
-          "offsets[i] + n. Every submodel with nodes needs an offset.")
-      .def("unflatten", &ThermalMathematicalModel::unflatten, "mapping"_a,
-           "Return to its submodel every ROOT node whose number the mapping "
-           "lists (couplings and formulas follow).")
-      .def(
-          "flattened",
-          [](const ThermalMathematicalModel &self,
-             const std::optional<std::string> &new_name,
-             bool with_thermal_data) {
-            return self.flattened(new_name, with_thermal_data);
-          },
-          "new_name"_a = nb::none(), "with_thermal_data"_a = false,
-          "A flattened copy of the model and its FlattenMapping; this model "
-          "is not changed.")
-      .def(
-          "flattened",
-          [](const ThermalMathematicalModel &self,
-             const std::vector<pycanha::SubmodelId> &submodels,
-             const std::vector<pycanha::NodeNum> &offsets,
-             const std::optional<std::string> &new_name,
-             bool with_thermal_data) {
-            return self.flattened(submodels, offsets, new_name,
-                                  with_thermal_data);
-          },
-          "submodels"_a, "offsets"_a, "new_name"_a = nb::none(),
-          "with_thermal_data"_a = false,
-          "A flattened copy with the offset of each submodel given (see "
-          "flatten) and its FlattenMapping; this model is not changed.")
-      .def("copy", &ThermalMathematicalModel::copy, "new_name"_a = nb::none(),
-           "with_thermal_data"_a = false,
-           "An independent copy of the model (name + '_copy' by default): "
-           "nodes, couplings, submodels, parameters, tables, expression "
-           "formulas and heater definitions; the thermal data only with "
-           "with_thermal_data. Callable formulas and solvers are not "
-           "copied.")
+          "node_num"_a, nb::kw_only(), "submodel"_a, "Add a default node to a submodel.")
       .def(
           "add_conductive_coupling",
-          [](ThermalMathematicalModel &self, pycanha::NodeNum node_1, pycanha::NodeNum node_2,
+          [](ThermalMathematicalModel &self, Index node_1, Index node_2,
              double value) {
-            self.add_conductive_coupling(static_cast<Index>(node_1),
-                                         static_cast<Index>(node_2), value);
+            self.add_conductive_coupling(node_1, node_2, value);
           },
           "node_1"_a, "node_2"_a, "value"_a,
           "Add a conductive coupling [W/K] between two nodes.")
@@ -703,11 +655,18 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
           },
           "coupling"_a, "Add a conductive coupling from a Coupling object.")
       .def(
+          "add_conductive_coupling",
+          [](ThermalMathematicalModel &self, NodeNum node_1, NodeNum node_2, double value,
+             SubmodelId submodel_1, SubmodelId submodel_2) {
+            self.add_conductive_coupling(node_1, node_2, value, submodel_1, submodel_2);
+          },
+          "node_1"_a, "node_2"_a, "value"_a, nb::kw_only(), "submodel_1"_a,
+          "submodel_2"_a, coupling_sm_doc)
+      .def(
           "add_radiative_coupling",
-          [](ThermalMathematicalModel &self, pycanha::NodeNum node_1, pycanha::NodeNum node_2,
+          [](ThermalMathematicalModel &self, Index node_1, Index node_2,
              double value) {
-            self.add_radiative_coupling(static_cast<Index>(node_1),
-                                        static_cast<Index>(node_2), value);
+            self.add_radiative_coupling(node_1, node_2, value);
           },
           "node_1"_a, "node_2"_a, "value"_a,
           "Add a radiative coupling [m^2] between two nodes.")
@@ -717,38 +676,39 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
             self.add_radiative_coupling(coupling);
           },
           "coupling"_a, "Add a radiative coupling from a Coupling object.")
+      .def(
+          "add_radiative_coupling",
+          [](ThermalMathematicalModel &self, NodeNum node_1, NodeNum node_2, double value,
+             SubmodelId submodel_1, SubmodelId submodel_2) {
+            self.add_radiative_coupling(node_1, node_2, value, submodel_1, submodel_2);
+          },
+          "node_1"_a, "node_2"_a, "value"_a, nb::kw_only(), "submodel_1"_a,
+          "submodel_2"_a, coupling_sm_doc)
       .def("add_one_way_coupling", &ThermalMathematicalModel::add_one_way_coupling,
            "upstream"_a, "downstream"_a, "value"_a,
            "Add the one-way coupling [W/K] from upstream to downstream (see "
            "OneWayCouplings), overwriting the value of an existing one.")
-      .def("flow_conductive",
-           static_cast<PairFlowMethod>(
-               &ThermalMathematicalModel::flow_conductive),
-           "node_num_1"_a, "node_num_2"_a,
-           "Compute conductive heat flow [W] between two nodes.")
-      .def("flow_conductive",
-           static_cast<GroupFlowMethod>(
-               &ThermalMathematicalModel::flow_conductive),
-           "node_nums_1"_a, "node_nums_2"_a,
-           "Compute total conductive heat flow [W] between two node groups.")
-      .def("flow_radiative",
-           static_cast<PairFlowMethod>(
-               &ThermalMathematicalModel::flow_radiative),
-           "node_num_1"_a, "node_num_2"_a,
-           "Compute radiative heat flow [W] between two nodes.")
-      .def("flow_radiative",
-           static_cast<GroupFlowMethod>(
-               &ThermalMathematicalModel::flow_radiative),
-           "node_nums_1"_a, "node_nums_2"_a,
-           "Compute total radiative heat flow [W] between two node groups.")
+      .def(
+          "add_one_way_couplings",
+          [](ThermalMathematicalModel &self, const InArray<NodeNum> &upstream,
+             const InArray<NodeNum> &downstream, const DoubleArray &values,
+             CouplingMerge merge) {
+            return add_one_way_couplings(self.one_way_couplings(), upstream, downstream,
+                                         values, merge);
+          },
+          "upstream"_a, "downstream"_a, "values"_a, "merge"_a = CouplingMerge::OVERWRITE,
+          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_one_way_couplings_doc)
       .def("flow_one_way", &ThermalMathematicalModel::flow_one_way,
            "upstream"_a, "downstream"_a,
            "Heat [W] the one-way coupling from upstream carries into "
            "downstream, G (T_upstream - T_downstream): advected, so the "
            "upstream node does not lose it.")
       .def("find_entity", &ThermalMathematicalModel::find_entity, "text"_a,
-           "Resolve an entity string to an Entity, or None if invalid.")
+           nb::keep_alive<0, 1>(),
+           "Resolve an entity string (\"T5\", \"GL(1,2)\", \"T:panel:5\", "
+           "\"GL(panel:5,12)\") to an Entity, or None if invalid.")
       .def("entity", &ThermalMathematicalModel::entity, "text"_a,
+           nb::keep_alive<0, 1>(),
            "Resolve an entity string to an Entity, raising if invalid.")
       // ── Callbacks ───────────────────────────────────────────────────
       .def("callback_solver_loop",
@@ -766,15 +726,15 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
              bool verbose) {
             ESATANReader reader(self);
             reader.verbose = verbose;
-            reader.read_tmd(filepath);
+            utils::read_tmd_file(filepath, [&] { reader.read_tmd(filepath); });
           },
           "filepath"_a, "verbose"_a = false,
-          "Read an ESATAN TMD file into this model.")
+          "Read an ESATAN TMD file into this model. Raises RuntimeError for a file that "
+          "cannot be read.")
       .def_rw("callbacks_active", &ThermalMathematicalModel::callbacks_active,
-              "Turn the user callbacks (C and Python) on or off. The model "
-              "time and the formulas are updated in every callback "
-              "regardless; the formulas have their own switch, "
-              "Formulas.active.")
+              "Turns the user callbacks (C and Python) on or off. The model time "
+              "and the formulas are updated in every callback regardless; the "
+              "formulas have their own switch, Formulas.active.")
       .def_rw("c_callbacks_active",
               &ThermalMathematicalModel::c_callbacks_active,
               "Enable/disable C function-pointer callbacks.")
@@ -793,39 +753,29 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
                   python_extern_callback_transient_after_timestep,
               "Python callable invoked after each transient timestep.");
 
-  bind_add_nodes(cls, [](ThermalMathematicalModel &self, const NodeBatch &batch) {
-    return self.add_nodes(batch);
-  });
-  // The same bulk calls as conductive_couplings.add_couplings and
-  // radiative_couplings.add_couplings (node numbers are int64, NodeNum).
-  cls.def(
-         "add_conductive_couplings",
-         [](ThermalMathematicalModel &self, const InArray<std::int64_t> &node_1,
-            const InArray<std::int64_t> &node_2, const DoubleArray &values, CouplingMerge merge) {
-           return self.conductive_couplings().add_couplings(span_of(node_1), span_of(node_2),
-                                                            span_of(values), merge);
-         },
-         "node_1"_a, "node_2"_a, "values"_a, "merge"_a = CouplingMerge::OVERWRITE,
-         nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_couplings_doc)
-      .def(
-          "add_radiative_couplings",
-          [](ThermalMathematicalModel &self, const InArray<std::int64_t> &node_1,
-             const InArray<std::int64_t> &node_2, const DoubleArray &values, CouplingMerge merge) {
-            return self.radiative_couplings().add_couplings(span_of(node_1), span_of(node_2),
-                                                            span_of(values), merge);
-          },
-          "node_1"_a, "node_2"_a, "values"_a, "merge"_a = CouplingMerge::OVERWRITE,
-          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_couplings_doc)
-      .def(
-          "add_one_way_couplings",
-          [](ThermalMathematicalModel &self, const InArray<std::int64_t> &upstream,
-             const InArray<std::int64_t> &downstream, const DoubleArray &values,
-             CouplingMerge merge) {
-            return add_one_way_couplings_int64(self.one_way_couplings(), upstream, downstream,
-                                               values, merge);
-          },
-          "upstream"_a, "downstream"_a, "values"_a, "merge"_a = CouplingMerge::OVERWRITE,
-          nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(), add_one_way_couplings_doc);
+  bind_submodel_registry(cls);
+  bind_flatten_and_copy<record_tmm_copy>(cls);
+  cls.def("copy", &ThermalMathematicalModel::copy, "new_name"_a = nb::none(),
+          "with_thermal_data"_a = false,
+          nb::call_policy<utils::RecordCopy<record_tmm_copy>>(),
+          "An independent copy of the model: changing either never changes the "
+          "other.\n\n"
+          "It is named `new_name`, or the name + \"_copy\", and has the nodes, "
+          "couplings, submodels, parameters, tables, expression formulas and "
+          "time of this model, and its thermal data only with "
+          "with_thermal_data. Callable formulas are left out, with a warning: "
+          "a function cannot be copied. Solvers and callbacks are not copied. "
+          "It is the only way to copy a model.");
+  bind_flows(cls);
+  bind_add_nodes(cls);
+  constexpr auto conductive = static_cast<ConductiveCouplings &(ThermalMathematicalModel::*)() noexcept>(
+      &ThermalMathematicalModel::conductive_couplings);
+  constexpr auto radiative = static_cast<RadiativeCouplings &(ThermalMathematicalModel::*)() noexcept>(
+      &ThermalMathematicalModel::radiative_couplings);
+  bind_model_couplings_of<conductive, NodeNum>(cls, "add_conductive_couplings");
+  bind_model_couplings_of<conductive, std::int32_t>(cls, "add_conductive_couplings");
+  bind_model_couplings_of<radiative, NodeNum>(cls, "add_radiative_couplings");
+  bind_model_couplings_of<radiative, std::int32_t>(cls, "add_radiative_couplings");
 
   register_thermal_model(m);
 }

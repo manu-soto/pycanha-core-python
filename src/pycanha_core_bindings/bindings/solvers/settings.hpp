@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <deque>
 #include <map>
 #include <optional>
 #include <set>
@@ -19,6 +18,7 @@
 #include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
 
+#include "bindings/utils/stored_doc.hpp"
 #include "bindings/utils/value_eq.hpp"
 #include "pycanha-core/solvers/settings.hpp"
 #include "pycanha-core/thermaldata/data_model.hpp"
@@ -29,13 +29,7 @@ using namespace nanobind::literals; // NOLINT(build/namespaces)
 
 namespace pycanha::bindings::solvers {
 
-// nanobind keeps the docstring pointers it is given, so a docstring assembled
-// at registration needs storage that outlives the module. A deque never moves
-// its elements, so the pointers stay valid as more are added.
-inline const char *stored_doc(std::string text) {
-  static std::deque<std::string> docs;
-  return docs.emplace_back(std::move(text)).c_str();
-}
+using utils::stored_doc;
 
 // The documentation of a setting, from the core's field table.
 inline const char *setting_doc(std::string_view name) {
@@ -176,13 +170,14 @@ inline void register_setting_enums(nb::module_ &m) {
   capacity_scheme
       .value("AVERAGE_RATE", CapacityScheme::AVERAGE_RATE,
              "The temperature change is the time step times the average of the "
-             "rates of change dT/dt = C^-1 (K T + Q) at the two ends of the "
-             "step, each with its own C (the trapezoidal rule on dT/dt).")
+             "rates dT/dt at the two ends of the step, each with its own "
+             "capacity. Second order; when C changes over a step the energy "
+             "balance has an error that also shrinks as dt^2.")
       .value("AVERAGE_CAPACITY", CapacityScheme::AVERAGE_CAPACITY,
              "The average of the capacities at the two ends of the step times "
              "the temperature change equals the time step times the average "
-             "heat flow: the chord of the enthalpy. It conserves energy exactly "
-             "when C is linear in T over the step.");
+             "heat flow. Second order; it conserves energy exactly when C is "
+             "linear in T over the step.");
   add_enum_str(capacity_scheme);
 
   nb::enum_<TimeStepMode> time_step_mode(
@@ -224,16 +219,20 @@ inline void register_setting_enums(nb::module_ &m) {
 
   nb::enum_<RelaxationMode> relaxation_mode(
       m, "RelaxationMode",
-      "How an iteration of the steady state, or of a time step, moves the "
-      "temperatures towards the solution of its linear solve: T <- T + w "
-      "(T_solve - T), with the relaxation factor w in (0, 1].");
+      "How an iteration moves the temperatures towards the solution of its "
+      "linear solve: T <- T + w (T_solve - T), with the relaxation factor w in "
+      "(0, 1]. The converged temperatures do not depend on w.\n\n"
+      "A coupling or load that depends on the temperatures (a formula, a "
+      "callback, a retracer) is evaluated at the temperatures of the previous "
+      "iteration. When it changes steeply the iteration can oscillate and never "
+      "converge with w = 1; a smaller w damps it.");
   relaxation_mode
       .value("FIXED", RelaxationMode::FIXED,
              "w = relaxation in every iteration.")
       .value("ADAPTIVE", RelaxationMode::ADAPTIVE,
              "w starts at relaxation in each loop and is then estimated from "
              "the last two changes (Aitken's dynamic relaxation), within "
-             "[0.01, 1].");
+             "[0.01, 1]. It stays at 1 on a loop that converges by itself.");
   add_enum_str(relaxation_mode);
 
   nb::enum_<Mutability> mutability(
@@ -245,16 +244,11 @@ inline void register_setting_enums(nb::module_ &m) {
              "Read by initialize(): it is frozen while the solver is initialised.");
   add_enum_str(mutability);
 
-  // Qualified: pycanha::Origin (who wrote a formula or a table) is another
-  // enum, and the using-directive above makes both visible here.
-  using SettingOrigin = pycanha::solvers::Origin;
-  nb::enum_<SettingOrigin> origin(
-      m, "Origin",
-      "Where an effective setting value comes from. Not to be confused with "
-      "parameters.Origin, who wrote a formula or a table.");
-  origin.value("DEFAULT", SettingOrigin::DEFAULT, "The solver's default.")
-      .value("USER", SettingOrigin::USER, "Set in the Settings.")
-      .value("AUTO_CONFIGURE", SettingOrigin::AUTO_CONFIGURE,
+  // Qualified: pycanha::Origin, who made a value, is another enum.
+  nb::enum_<pycanha::solvers::Origin> origin(m, "Origin", "Where an effective setting value comes from.");
+  origin.value("DEFAULT", pycanha::solvers::Origin::DEFAULT, "The solver's default.")
+      .value("USER", pycanha::solvers::Origin::USER, "Set in the Settings.")
+      .value("AUTO_CONFIGURE", pycanha::solvers::Origin::AUTO_CONFIGURE,
              "Set by Solver.auto_configure() and unchanged since.");
   add_enum_str(origin);
 }

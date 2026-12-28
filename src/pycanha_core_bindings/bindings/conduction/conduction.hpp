@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "bindings/tmm/bulk.hpp"
+#include "bindings/tmm/existing.hpp"
 #include "bindings/utils/logger.hpp"
 #include "pycanha-core/conduction/cell_far_field.hpp"
 #include "pycanha-core/conduction/conduction.hpp"
@@ -96,7 +97,8 @@ inline void register_conduction(nb::module_& m) {
              bool close_full_revolution, double min_conductance,
              cond::BulkTables bulk_tables,
              cond::ConductivityMean conductivity_mean,
-             bool cut_face_pair_links, std::size_t cut_area_samples) {
+             bool cut_face_pair_links, std::size_t cut_area_samples,
+             const pycanha::ExistingDataOptions& existing) {
             new (self) cond::TmmBuildOptions{
                 .initial_temperature = initial_temperature,
                 .intra_primitive_conductors = intra_primitive_conductors,
@@ -106,7 +108,8 @@ inline void register_conduction(nb::module_& m) {
                 .bulk_tables = bulk_tables,
                 .conductivity_mean = conductivity_mean,
                 .cut_face_pair_links = cut_face_pair_links,
-                .cut_area_samples = cut_area_samples};
+                .cut_area_samples = cut_area_samples,
+                .existing = existing};
           },
           "initial_temperature"_a = 0.0, "intra_primitive_conductors"_a = true,
           "through_thickness_conductors"_a = true,
@@ -114,6 +117,7 @@ inline void register_conduction(nb::module_& m) {
           "bulk_tables"_a = cond::BulkTables::FORMULAS,
           "conductivity_mean"_a = cond::ConductivityMean::ARITHMETIC,
           "cut_face_pair_links"_a = false, "cut_area_samples"_a = 0,
+          "existing"_a = pycanha::ExistingDataOptions{},
           "Build the option set.")
       .def_rw("initial_temperature", &cond::TmmBuildOptions::initial_temperature,
               "Temperature written to every generated node.")
@@ -156,61 +160,64 @@ inline void register_conduction(nb::module_& m) {
               "its exact solid; a parity setting, not a more accurate one (the "
               "sampled measure of cut cells of ESATAN-TMS, which takes 128). "
               "Capacities follow it, and assign_node_areas given these "
-              "options.");
+              "options.")
+      .def_rw("existing", &cond::TmmBuildOptions::existing,
+              "What a build into a tmm that is not empty does with what the user "
+              "or a file put there (see tmm.ExistingDataOptions).");
 
   // ---- diagnostics --------------------------------------------------------
   nb::enum_<cond::DiagnosticCode>(
       m, "DiagnosticCode",
       "Why the builder skipped something or had to approximate it. A "
       "diagnostic never fails the build.")
-      .value("CutFacePairs", cond::DiagnosticCode::CutFacePairs,
+      .value("CUT_FACE_PAIRS", cond::DiagnosticCode::CutFacePairs,
              "Face pairs of an item that other geometry cuts: their capacity "
              "and through-thickness conductance are scaled by the area that "
              "survives, and the in-plane conductors touching them are "
              "removed. Face pairs cut away completely contribute nothing.")
-      .value("UncoupledNodes", cond::DiagnosticCode::UncoupledNodes,
+      .value("UNCOUPLED_NODES", cond::DiagnosticCode::UncoupledNodes,
              "Diffusive nodes left with no conductive coupling once the "
              "in-plane conductors of cut face pairs were removed.")
-      .value("UnmeshedPrimitive", cond::DiagnosticCode::UnmeshedPrimitive,
+      .value("UNMESHED_PRIMITIVE", cond::DiagnosticCode::UnmeshedPrimitive,
              "The primitive produces no faces at all (Cube and "
              "TriangularPrism are cutter-only).")
-      .value("InactiveSideSkipped", cond::DiagnosticCode::InactiveSideSkipped,
+      .value("INACTIVE_SIDE_SKIPPED", cond::DiagnosticCode::InactiveSideSkipped,
              "A side carrying node numbers that one of the active-side "
              "selectors excludes: either it takes part in neither physics, and "
              "so contributes nothing at all, or it is radiative only, and so "
              "defines nodes with capacitance but no conductors.")
-      .value("MissingBulk", cond::DiagnosticCode::MissingBulk,
+      .value("MISSING_BULK", cond::DiagnosticCode::MissingBulk,
              "No bulk material on an active side: the side still defines "
              "nodes, but with no capacitance and no conductors.")
-      .value("ZeroThickness", cond::DiagnosticCode::ZeroThickness,
+      .value("ZERO_THICKNESS", cond::DiagnosticCode::ZeroThickness,
              "Zero thickness on an active side.")
-      .value("ZeroConductivity", cond::DiagnosticCode::ZeroConductivity,
+      .value("ZERO_CONDUCTIVITY", cond::DiagnosticCode::ZeroConductivity,
              "Zero conductivity on a conductively active side.")
-      .value("MixedBulkOnNode", cond::DiagnosticCode::MixedBulkOnNode,
+      .value("MIXED_BULK_ON_NODE", cond::DiagnosticCode::MixedBulkOnNode,
              "The two sides mapped to one node carry different bulk "
              "materials; the contributions are summed anyway.")
-      .value("DiscreteLinkFallback", cond::DiagnosticCode::DiscreteLinkFallback,
+      .value("DISCRETE_LINK_FALLBACK", cond::DiagnosticCode::DiscreteLinkFallback,
              "The primitive has no closed-form conduction profile -- a "
              "triangle's fan parametrisation is not orthogonal, a "
              "quadrilateral's bilinear face pairs vary in width -- so its "
              "conductors come from the discrete shared-edge path instead.")
-      .value("NoNodeNumbers", cond::DiagnosticCode::NoNodeNumbers,
+      .value("NO_NODE_NUMBERS", cond::DiagnosticCode::NoNodeNumbers,
              "The item has no node numbers assigned on any active side.")
-      .value("DegenerateFacePair", cond::DiagnosticCode::DegenerateFacePair,
+      .value("DEGENERATE_FACE_PAIR", cond::DiagnosticCode::DegenerateFacePair,
              "A face with zero parametric extent, which carries no "
              "conductance.")
-      .value("AxisSingularity", cond::DiagnosticCode::AxisSingularity,
+      .value("AXIS_SINGULARITY", cond::DiagnosticCode::AxisSingularity,
              "A face band reaching the axis of revolution, whose "
              "around-the-axis conductance uses the near-axis form.")
-      .value("TableFormulaSkipped", cond::DiagnosticCode::TableFormulaSkipped,
+      .value("TABLE_FORMULA_SKIPPED", cond::DiagnosticCode::TableFormulaSkipped,
              "Conductances or capacities that follow a bulk table but got no "
              "formula: a user formula on the target, which stays, or a formula "
              "the collection refused. They keep their value at "
              "initial_temperature.")
-      .value("PartialEdgeInterface", cond::DiagnosticCode::PartialEdgeInterface,
+      .value("PARTIAL_EDGE_INTERFACE", cond::DiagnosticCode::PartialEdgeInterface,
              "Pairs of cells an edge interface joins that share part of an edge "
              "only: not joined.")
-      .value("UnjoinedInterface", cond::DiagnosticCode::UnjoinedInterface,
+      .value("UNJOINED_INTERFACE", cond::DiagnosticCode::UnjoinedInterface,
              "An edge interface, or some of its cells, joined nothing: a missing "
              "item, no straight edge along its stretch, cells that do not "
              "overlap, or a cell whose conducting sides carry different nodes.");
@@ -277,6 +284,9 @@ inline void register_conduction(nb::module_& m) {
               "Conductors the edge interfaces added, before aggregation.")
       .def_ro("diagnostics", &cond::TmmBuildReport::diagnostics,
               "List of BuildDiagnostic entries.")
+      .def_ro("existing", &cond::TmmBuildReport::existing,
+              "What a build into a tmm that is not empty did with what was there "
+              "(see tmm.ExistingDataReport).")
       .def("__repr__", [](const cond::TmmBuildReport& r) {
         return "<TmmBuildReport nodes=" + std::to_string(r.nodes_created) +
                " conductors=" + std::to_string(r.conductors_created) +
@@ -294,11 +304,11 @@ inline void register_conduction(nb::module_& m) {
         "own network part from its definition (exact capacities, no "
         "triangulation unless it is cut); the parts are merged with the bulk "
         "calls. The node area is not set: see assign_node_areas. Radiative "
-        "couplings, "
-        "parameters, formulas and thermal data are left untouched. Raises "
-        "ValueError when the tmm already holds nodes or conductive couplings "
-        "(there is no merge semantics). Same as ThermalModel."
-        "build_tmm_from_gmm.");
+        "couplings "
+        "between nodes that stay, parameters and thermal data are left "
+        "untouched. A tmm that already holds nodes or conductive couplings is "
+        "rebuilt. Same as ThermalModel.build_tmm_from_gmm, which describes the "
+        "rebuild.");
 
   // ---- network parts ------------------------------------------------------
   using pycanha::bindings::tmm::view_of;
@@ -502,10 +512,11 @@ inline void register_conduction(nb::module_& m) {
       },
       "tmm"_a, "parts"_a, "options"_a = cond::TmmBuildOptions{},
       nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(),
-      "Merge network parts and write them into an empty tmm with the bulk "
-      "calls (parts are not copied). Parts whose node numbers do not "
-      "interleave are appended as they are; others are merged first. Raises "
-      "ValueError when the tmm already holds nodes or conductive couplings.");
+      "Merge network parts and write them into the tmm with the bulk calls "
+      "(parts are not copied). Parts whose node numbers do not interleave are "
+      "appended as they are; others are merged first. A tmm that already "
+      "holds nodes or conductive couplings is rebuilt with options.existing, "
+      "as ThermalModel.build_tmm_from_gmm describes.");
 
   m.def(
       "assign_node_areas",
@@ -516,10 +527,11 @@ inline void register_conduction(nb::module_& m) {
       nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(),
       "Set the node area `a` from the model's triangulation: the area of "
       "every triangulated face on an active side, summed per node. This "
-      "triangulates the gmm; build_tmm_from_gmm never sets `a`. With "
-      "options.cut_area_samples, a face pair that a cut leaves in part is "
-      "measured on that sample grid, as the build's capacities are. Returns "
-      "a BulkReport.");
+      "triangulates the gmm; build_tmm_from_gmm never sets `a`. An area the "
+      "user or a file set stays, and is counted in BulkReport.kept, which is "
+      "what it returns. With options.cut_area_samples, a face pair that a cut "
+      "leaves in part is measured on that sample grid, as the build's "
+      "capacities are.");
 
   // ---- link-level services ------------------------------------------------
   nb::class_<cond::FacePairLink>(
@@ -647,19 +659,34 @@ inline void register_conduction(nb::module_& m) {
       m, "MeridianProfile",
       "The two scalar maps one-dimensional conduction needs from a primitive: "
       "the coordinate heat flows along in direction 1, and the potential "
-      "Phi = integral of dl2 / rho along the meridian. Obtained from "
-      "profile_of().");
+      "Phi = integral of dl2 / rho along the meridian. profile_of() gives the "
+      "one of a primitive; the make functions build one from its dimensions. "
+      "Angles are in radians and lengths in metres.");
 
   nb::enum_<cond::MeridianProfile::Kind>(
       profile, "Kind", "Which surface of revolution the profile describes.")
-      .value("Planar", cond::MeridianProfile::Kind::Planar)
-      .value("Disc", cond::MeridianProfile::Kind::Disc)
-      .value("Cylinder", cond::MeridianProfile::Kind::Cylinder)
-      .value("Cone", cond::MeridianProfile::Kind::Cone)
-      .value("Sphere", cond::MeridianProfile::Kind::Sphere)
-      .value("Paraboloid", cond::MeridianProfile::Kind::Paraboloid);
+      .value("PLANAR", cond::MeridianProfile::Kind::Planar)
+      .value("DISC", cond::MeridianProfile::Kind::Disc)
+      .value("CYLINDER", cond::MeridianProfile::Kind::Cylinder)
+      .value("CONE", cond::MeridianProfile::Kind::Cone)
+      .value("SPHERE", cond::MeridianProfile::Kind::Sphere)
+      .value("PARABOLOID", cond::MeridianProfile::Kind::Paraboloid);
 
   profile
+      .def_static("make_planar", &cond::MeridianProfile::make_planar, "dir1_length"_a,
+                  "dir2_length"_a, "The profile of a rectangle.")
+      .def_static("make_disc", &cond::MeridianProfile::make_disc, "angle_span"_a,
+                  "closes_ring"_a, "inner_radius"_a, "outer_radius"_a, "The profile of a disc.")
+      .def_static("make_cylinder", &cond::MeridianProfile::make_cylinder, "angle_span"_a,
+                  "closes_ring"_a, "radius"_a, "height"_a, "The profile of a cylinder.")
+      .def_static("make_cone", &cond::MeridianProfile::make_cone, "angle_span"_a,
+                  "closes_ring"_a, "radius1"_a, "radius2"_a, "height"_a,
+                  "The profile of a cone.")
+      .def_static("make_sphere", &cond::MeridianProfile::make_sphere, "angle_span"_a,
+                  "closes_ring"_a, "radius"_a, "min_latitude"_a, "max_latitude"_a,
+                  "The profile of a sphere between two latitudes.")
+      .def_static("make_paraboloid", &cond::MeridianProfile::make_paraboloid, "angle_span"_a,
+                  "closes_ring"_a, "radius"_a, "height"_a, "The profile of a paraboloid.")
       .def_prop_ro("kind", &cond::MeridianProfile::kind,
                    "The profile Kind.")
       .def_prop_ro("closes_ring", &cond::MeridianProfile::closes_ring,

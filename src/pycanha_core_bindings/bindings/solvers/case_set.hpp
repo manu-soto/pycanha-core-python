@@ -121,7 +121,9 @@ inline void register_case_set(nb::module_ &m) {
       .def("solve", &CrankNicolsonSet::solve, nb::call_guard<LogDrainGuard>(),
            "Run every case from start_time to end_time.")
       .def("deinitialize", &CrankNicolsonSet::deinitialize)
-      .def_prop_ro("initialized", &CrankNicolsonSet::initialized)
+      .def("is_initialized", &CrankNicolsonSet::is_initialized,
+           "Whether solve() can run without another initialize(): initialize() "
+           "completed, and what it built still fits the model of every case.")
       .def_prop_ro("converged", &CrankNicolsonSet::converged,
                    "The last solve() converged in every step of every case.")
       .def(

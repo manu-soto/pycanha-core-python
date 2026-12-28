@@ -97,7 +97,7 @@ class TestOptions:
         assert material.conductivity == CONDUCTIVITY
 
     def test_diagnostic_code(self):
-        code = cond.DiagnosticCode.TableFormulaSkipped
+        code = cond.DiagnosticCode.TABLE_FORMULA_SKIPPED
         assert cond.diagnostic_code_name(code) == "TableFormulaSkipped"
 
 

@@ -86,20 +86,22 @@ inline void OpticalMaterial_b(nb::module_& m) {
       .def_prop_rw("absorptivity_solar", &OpticalMaterial::absorptivity_solar,
                    &OpticalMaterial::set_absorptivity_solar,
                    "Solar absorptivity (DOF 3).")
-      .def_prop_rw("emissivity_ir_table", &OpticalMaterial::emissivity_ir_table,
-                   &OpticalMaterial::set_emissivity_ir_table,
-                   "The table of the model's Parameters that gives the infrared "
-                   "emissivity against the temperature [K] of the face's node, "
-                   "or \"\" for none. A trace reads emissivity_ir; a "
-                   "radiative.RadiativeRetracer reads the table when it is "
-                   "initialised, and radiative.materials_at_temperatures "
-                   "reads it too.")
-      .def_prop_rw("absorptivity_solar_table",
-                   &OpticalMaterial::absorptivity_solar_table,
-                   &OpticalMaterial::set_absorptivity_solar_table,
-                   "The table of the model's Parameters that gives the solar "
-                   "absorptivity against the temperature [K] of the face's "
-                   "node, or \"\" for none. A trace reads absorptivity_solar; "
-                   "radiative.materials_at_temperatures reads the table, and "
-                   "radiative.rescale_absorption carries traced loads to it.");
+      .def_prop_rw(
+          "emissivity_ir_table",
+          [](const OpticalMaterial& self) { return self.emissivity_ir_table(); },
+          &OpticalMaterial::set_emissivity_ir_table,
+          "Name of the table of the model's Parameters that gives the infrared "
+          "emissivity against the temperature [K] of the face's node; empty for "
+          "none. A radiative.RadiativeRetracer reads the table, and checks it "
+          "when it is initialised, and radiative.materials_at_temperatures "
+          "reads it; every other user of the material reads emissivity_ir.")
+      .def_prop_rw(
+          "absorptivity_solar_table",
+          [](const OpticalMaterial& self) { return self.absorptivity_solar_table(); },
+          &OpticalMaterial::set_absorptivity_solar_table,
+          "Name of the table of the model's Parameters that gives the solar "
+          "absorptivity against the temperature [K] of the face's node; empty "
+          "for none. A trace reads absorptivity_solar; "
+          "radiative.materials_at_temperatures reads the table, and "
+          "radiative.rescale_absorption carries traced loads to it.");
 }
