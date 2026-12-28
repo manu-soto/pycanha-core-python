@@ -1113,7 +1113,7 @@ class TestEscapeTallyEndToEnd:
 
     @pytest.mark.parametrize(
         ("band", "tilt_deg"),
-        [("IR", 0.0), ("Solar", 40.0)],
+        [("IR", 0.0), ("SOLAR", 40.0)],
     )
     def test_isolated_panel_follows_the_cosine_law(self, band, tilt_deg):
         # A panel turned about y by `tilt_deg`: side 1 faces (sin, 0, cos). A
