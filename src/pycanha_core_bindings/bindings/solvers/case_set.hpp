@@ -137,11 +137,13 @@ inline void register_case_set(nb::module_ &m) {
           "What the last solve() did with the shared factors.")
       .def(
           "output_model",
-          [](CrankNicolsonSet &self, std::size_t index) -> DataModel & {
-            return self.output_model(index);
+          [](const CrankNicolsonSet &self, std::size_t index) {
+            return self.output_model_ptr(index);
           },
-          "index"_a, nb::rv_policy::reference_internal,
-          "The output model of case `index`, in its own thermal data.")
+          "index"_a,
+          "The results of case `index` in the last solve(), which its own "
+          "thermal data have too. They stay as they are while you hold them; "
+          "see CrankNicolson.output_model.")
       .def_ro_static("max_inner_steps", &CrankNicolsonSet::max_inner_steps,
                      "Krylov steps at most in one linear solve.")
       .def_ro_static("refactor_inner_steps", &CrankNicolsonSet::refactor_inner_steps,

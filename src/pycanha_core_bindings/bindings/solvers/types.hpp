@@ -35,7 +35,11 @@ constexpr const char *set_simulation_time_doc =
     "positive or a negative output interval.";
 
 constexpr const char *output_model_doc =
-    "The output model of the last initialize(), in the model's thermal data.";
+    "The results of the last solve(), or the empty ones of initialize(). The "
+    "model's thermal data has them too, under output_name.\n\n"
+    "Results you hold, or an array of them, stay as they are: the next "
+    "solve() writes to a new model, so ask for output_model again after it. "
+    "Results nobody holds give their memory to the next solve().";
 
 constexpr const char *iteration_doc =
     "The iteration of the current time step: 0 in the solver_loop callback "
@@ -366,8 +370,7 @@ inline void register_transient(nb::module_ &m) {
            "end_time"_a, "time_step"_a, "output_interval"_a, set_simulation_time_doc)
       .def_prop_ro(
           "output_model",
-          [](CrankNicolson &self) -> DataModel & { return self.output_model(); },
-          nb::rv_policy::reference_internal, output_model_doc)
+          [](const CrankNicolson &self) { return self.output_model_ptr(); }, output_model_doc)
       .def_prop_ro("iteration", &CrankNicolson::iteration, iteration_doc);
   add_setting_attributes(cls, SolverType::CRANK_NICOLSON);
   register_periodic(m);
@@ -413,8 +416,8 @@ inline void register_sensitivity(nb::module_ &m) {
           set_simulation_time_doc)
       .def_prop_ro(
           "output_model",
-          [](JacobianPropagation &self) -> DataModel & { return self.output_model(); },
-          nb::rv_policy::reference_internal, output_model_doc)
+          [](const JacobianPropagation &self) { return self.output_model_ptr(); },
+          output_model_doc)
       .def_prop_ro(
           "iteration", [](const JacobianPropagation &self) { return self.iteration(); },
           iteration_doc)

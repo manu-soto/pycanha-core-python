@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -9,6 +10,7 @@
 #include <nanobind/eigen/dense.h>
 #include <nanobind/eigen/sparse.h>
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
 #include <nanobind/stl/vector.h>
@@ -663,18 +665,28 @@ inline void register_thermaldata_types(nb::module_ &m) {
       .def(
           "add_model",
           [](DataModelStore &self, const std::string &name,
-             DataModel model) -> DataModel & {
-            return self.add_model(name, std::move(model));
+             DataModel model) -> std::shared_ptr<DataModel> {
+            self.add_model(name, std::move(model));
+            return self.find_model(name);
           },
-          nb::rv_policy::reference_internal, "name"_a, "model"_a,
-          "Add or replace a named DataModel.")
+          "name"_a, "model"_a,
+          "Store a copy of a DataModel under a name and return the copy. A "
+          "model that had the name leaves the store; whoever holds it keeps "
+          "it.")
       .def(
           "get_model",
-          [](DataModelStore &self, const std::string &name) -> DataModel & {
-            return self.get_model(name);
+          [](const DataModelStore &self,
+             const std::string &name) -> std::shared_ptr<DataModel> {
+            if (auto model = self.find_model(name); model != nullptr) {
+              return model;
+            }
+            throw std::out_of_range("Model does not exist");
           },
-          nb::rv_policy::reference_internal, "name"_a,
-          "Get a mutable reference to a DataModel by name.")
+          "name"_a,
+          "The stored DataModel of that name, not a copy. It stays as it is "
+          "while you hold it, also when the name is removed or a solver "
+          "stores new results under it: ask for the name again to get those. "
+          "Raises IndexError when there is none.")
       .def("has_model", &DataModelStore::has_model, "name"_a,
            "Check whether a model with the given name exists.")
       .def("remove_model", &DataModelStore::remove_model, "name"_a,

@@ -72,6 +72,21 @@ class TestThermalData:
         td.models.remove_model("to_remove")
         assert td.models.has_model("to_remove") is False
 
+    def test_a_replaced_model_stays_with_who_holds_it(self, td_with_network):
+        models = td_with_network.models
+        first = models.add_model("transient", DataModel([1, 2]))
+        first.T.resize(1, 2)
+        values = first.T.values
+        values[:] = 5.0
+        second = models.add_model("transient", DataModel([1, 2, 3]))
+        assert models.get_model("transient") is second
+        models.remove_model("transient")
+        assert first.node_numbers == [1, 2]
+        assert second.node_numbers == [1, 2, 3]
+        np.testing.assert_array_equal(values, [[5.0, 5.0]])
+        with pytest.raises(IndexError):
+            models.get_model("transient")
+
     def test_dense_attribute_is_writable(self, td_with_network):
         td = td_with_network
         model = td.models.add_model("writable", DataModel([1, 2]))
