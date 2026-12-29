@@ -693,6 +693,26 @@ class TestViewFactorEndToEnd:
             np.asarray(scene.materials().properties)[:, 0], 0.5
         )
 
+    def test_a_result_keeps_the_optics_it_was_traced_with(self):
+        model = _build_panel_model()
+        table = model.material_table()
+        scene = rad.RadiativeScene(rad.Device.create(), model.mesh_parts(), table)
+        settings = rad.TraceSettings(rays_per_face=1024, seed=3)
+        acc = rad.ExchangeAccumulator(scene, rad.Band.IR)
+        scene.accumulate_exchange(acc, settings)
+        traced = acc.result().factors.toarray()
+        assert traced.any()
+
+        props = np.array(table.properties)
+        props[:, 0] *= 0.5
+        scene.update_materials(rad.MaterialTable(props, table.face_material, table.face_active))
+        np.testing.assert_array_equal(acc.result().factors.toarray(), traced)
+        with pytest.raises(ValueError, match="optical properties"):
+            scene.accumulate_exchange(acc, settings)
+        acc.reset()
+        scene.accumulate_exchange(acc, settings)
+        assert not np.array_equal(acc.result().factors.toarray(), traced)
+
     def test_materials_is_a_copy(self):
         model = _build_panel_model()
         scene = rad.RadiativeScene(rad.Device.create(), model.mesh_parts(), model.material_table())
