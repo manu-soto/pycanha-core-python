@@ -157,16 +157,42 @@ class TestThermalData:
         assert model.stefan_boltzmann == 5.67e-8
 
 class TestReadOnlyViews:
-    def test_a_table_is_not_written_through_its_views(self):
+    def test_the_arrays_of_a_table_stay_as_they_were_read(self):
+        x, y = np.linspace(0.0, 1.0, 1000), np.linspace(5.0, 6.0, 1000)
+        for table, first, second in (
+            (pcc.tmm.LookupTable1D(x, y), y, y + 100.0),
+            (
+                LookupTableVec1D(x, np.column_stack([y, 2.0 * y])),
+                np.column_stack([y, 2.0 * y]),
+                np.column_stack([y, 3.0 * y]),
+            ),
+        ):
+            read = table.x, table.y
+            table.set_data(x + 7.0, second)
+            np.testing.assert_array_equal(read[0], x)
+            np.testing.assert_array_equal(read[1], first)
+            np.testing.assert_array_equal(table.y, second)
+            # Another size, which moves the table's memory.
+            table.set_data(x[:10], first[:10])
+            np.testing.assert_array_equal(read[1], first)
+
+        table = pcc.tmm.LookupTable1D(x, y)
+        read = table.x, table.y
+        table.assign_x(x + 7.0)
+        table.assign_y(y + 100.0)
+        np.testing.assert_array_equal(read[0], x)
+        np.testing.assert_array_equal(read[1], y)
+        del table
+        np.testing.assert_array_equal(read[1], y)
+
+    def test_a_table_is_not_written_through_its_arrays(self):
         x, y = np.array([0.0, 1.0, 2.0]), np.array([5.0, 6.0, 7.0])
         for table in (
             pcc.tmm.LookupTable1D(x, y),
             LookupTableVec1D(x, np.column_stack([y, 2.0 * y])),
         ):
             for name in ("x", "y"):
-                view = getattr(table, name)
-                assert view.base is not None
-                assert not view.flags.writeable
+                assert not getattr(table, name).flags.writeable
             np.testing.assert_array_equal(table.x, x)
 
     def test_the_character_values_must_fill_the_constants(self):

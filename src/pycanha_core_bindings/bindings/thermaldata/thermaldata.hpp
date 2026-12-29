@@ -187,13 +187,15 @@ inline void register_thermaldata_types(nb::module_ &m) {
               const Eigen::VectorXd &) const>(&LookupTable1D::evaluate),
           "x_values"_a, "Evaluate the table at an array of x values.")
       .def_prop_ro(
-          "x", [](const LookupTable1D &self) { return utils::read_only(self.x()); },
-          nb::rv_policy::reference_internal,
-          "Input x data points (read-only view; see assign_x and set_data).")
+          "x",
+          [](const LookupTable1D &self) { return utils::read_only_copy(self.x()); },
+          nb::rv_policy::automatic,
+          "Input x data points (a read-only copy; see assign_x and set_data).")
       .def_prop_ro(
-          "y", [](const LookupTable1D &self) { return utils::read_only(self.y()); },
-          nb::rv_policy::reference_internal,
-          "Output y data points (read-only view; see assign_y and set_data).")
+          "y",
+          [](const LookupTable1D &self) { return utils::read_only_copy(self.y()); },
+          nb::rv_policy::automatic,
+          "Output y data points (a read-only copy; see assign_y and set_data).")
       .def_prop_ro("size", &LookupTable1D::size,
                    "Number of data points in the table.")
       .def_prop_rw("interpolation_method",
@@ -253,12 +255,15 @@ inline void register_thermaldata_types(nb::module_ &m) {
           "x_values"_a,
           "Evaluate the table at an array of x values, returning a matrix.")
       .def_prop_ro(
-          "x", [](const LookupTableVec1D &self) { return utils::read_only(self.x()); },
-          nb::rv_policy::reference_internal,
-          "Input x data points (read-only view; see set_data).")
+          "x",
+          [](const LookupTableVec1D &self) { return utils::read_only_copy(self.x()); },
+          nb::rv_policy::automatic,
+          "Input x data points (a read-only copy; see set_data).")
       .def_prop_ro(
-          "y", [](const LookupTableVec1D &self) { return utils::read_only(self.y()); },
-          nb::rv_policy::reference_internal, "Output y matrix (read-only view; see set_data).")
+          "y",
+          [](const LookupTableVec1D &self) { return utils::read_only_copy(self.y()); },
+          nb::rv_policy::automatic,
+          "Output y matrix (a read-only copy; see set_data).")
       .def_prop_ro("size", &LookupTableVec1D::size,
                    "Number of x data points.")
       .def_prop_ro("num_values", &LookupTableVec1D::num_values,
@@ -308,9 +313,13 @@ inline void register_thermaldata_types(nb::module_ &m) {
       .def_prop_ro("num_columns", &DenseTimeSeries::num_columns,
                    "Number of value columns in the series.")
       .def("resize", &DenseTimeSeries::resize, "num_timesteps"_a,
-           "num_columns"_a, "Resize the time series to new dimensions.")
+           "num_columns"_a,
+           "Resize the time series to new dimensions. Its values are lost, and "
+           "the arrays taken from times and values before are not valid any "
+           "more: copy what you want to keep.")
       .def("reset", &DenseTimeSeries::reset,
-           "Reset the time series to empty state.");
+           "Reset the time series to empty state. The arrays taken from times "
+           "and values before are not valid any more.");
 
   // ── DenseMatrixTimeSeries ─────────────────────────────────────────────
 
