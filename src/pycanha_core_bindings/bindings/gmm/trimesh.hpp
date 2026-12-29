@@ -1,8 +1,11 @@
 #pragma once
 #include <nanobind/eigen/dense.h>
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/shared_ptr.h>
 
 #include <cstdint>
+#include <memory>
+#include <utility>
 
 #include "pycanha-core/gmm/mesh/trimesh.hpp"
 
@@ -83,6 +86,14 @@ void bind_trimesh(nb::module_& m, const char* name, const char* doc) {
           "astype_float64",
           [](const TM& self) { return self.template cast<double>(); },
           "Return a float64 (TriMeshD) copy of this mesh.");
+}
+
+// A mesh of a geometry for Python, which shares it: it is never written over
+// while Python holds it. nanobind has no pointers to const; the class it
+// makes has nothing that writes.
+template <class Scalar>
+std::shared_ptr<TriMesh<Scalar>> shared_mesh(std::shared_ptr<const TriMesh<Scalar>> mesh) {
+  return std::const_pointer_cast<TriMesh<Scalar>>(std::move(mesh));
 }
 
 }  // namespace pycanha::bindings::gmm::detail

@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "bindings/gmm/trimesh.hpp"
 #include "bindings/utils/logger.hpp"
 #include "pycanha-core/gmm/cutting/cutter.hpp"
 #include "pycanha-core/gmm/scene/geometry.hpp"
@@ -67,12 +68,14 @@ inline void Geometry_b(nb::module_& m) {
           },
           "Immediate children (empty for a GeometryItem).")
       .def_prop_ro(
-          "mesh", &Geometry::mesh, nb::rv_policy::reference_internal,
+          "mesh", [](const Geometry& self) { return pycanha::bindings::gmm::detail::shared_mesh(self.mesh_ptr()); },
           "This subtree resolved with THIS object as the resolution root, "
           "expressed in the parent frame (TriMeshD). Only cutters inside the "
           "subtree apply, so the same child legitimately resolves differently "
           "under two different roots, and a parent's mesh is NOT the "
-          "concatenation of its children's meshes. Lazily built.")
+          "concatenation of its children's meshes. Lazily built. A mesh you "
+          "hold, or an array of it, stays as it is after an edit: ask for the "
+          "mesh again to get the new one.")
       .def("create_mesh", &Geometry::create_mesh, nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(),
            "Force a rebuild of this object's subtree mesh.")
       .def_prop_ro("owning_model", &Geometry::owning_model,

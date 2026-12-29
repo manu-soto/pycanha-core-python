@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "bindings/gmm/trimesh.hpp"
 #include "bindings/utils/logger.hpp"
 #include "pycanha-core/gmm/edge_interface.hpp"
 #include "pycanha-core/gmm/geometrymodel.hpp"
@@ -234,16 +235,19 @@ inline void GeometryModel_b(nb::module_& m) {
            "Monotonic version bumped on every structural / content change.")
       .def("notify_content_changed", &GeometryModel::notify_content_changed,
            "Mark caches dirty after an external content edit.")
-      .def_prop_ro("mesh", &GeometryModel::mesh,
-                   nb::rv_policy::reference_internal,
-                   "World mesh as float32 (TriMeshF); lazily built and cached.")
+      .def_prop_ro(
+          "mesh", [](const GeometryModel& self) { return pycanha::bindings::gmm::detail::shared_mesh(self.mesh_ptr()); },
+          "World mesh as float32 (TriMeshF); lazily built and cached. A mesh "
+          "you hold, or an array of it, stays as it is after an edit: ask for "
+          "the mesh again to get the new one.")
       .def("create_mesh", &GeometryModel::create_mesh, nb::call_guard<pycanha::bindings::utils::LogDrainGuard>(),
            "Force a full rebuild of the world mesh.")
       .def("invalidate_mesh", &GeometryModel::invalidate_mesh,
            "Mark the world mesh dirty without rebuilding.")
-      .def_prop_ro("root_group_mesh", &GeometryModel::root_group_mesh,
-                   nb::rv_policy::reference_internal,
-                   "Float64 root-group mesh (TriMeshD), before float32 cast.")
+      .def_prop_ro(
+          "root_group_mesh",
+          [](const GeometryModel& self) { return pycanha::bindings::gmm::detail::shared_mesh(self.root_group()->mesh_ptr()); },
+          "Float64 root-group mesh (TriMeshD), before float32 cast.")
       .def_prop_ro("root_group", &GeometryModel::root_group,
                    "The root GeometryGroup.")
       .def(
