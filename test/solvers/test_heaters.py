@@ -1,5 +1,6 @@
 """Test the bindings of the native heaters (pycanha_core.tmm.Heaters)."""
 
+import numpy as np
 import pycanha_core as pcc
 import pytest
 
@@ -155,3 +156,82 @@ class TestHeaters:
         status = tm.heaters.status("h")
         assert status.evaluated and status.on and status.measured_temperature == 275.0
         assert tm.tmm.nodes.get_qi(1) == 40.0
+
+
+def heated_chain(load, heater):
+    """Nodes 1 (heater, 100 J/K) and 2 (load qx, 50 J/K) in series to the sink."""
+    tm = tmm.ThermalModel("chain")
+    for number, start, capacity in ((1, 282.0, 100.0), (2, 280.0, 50.0), (9, SINK, 0.0)):
+        node = tmm.Node(number)
+        node.T, node.capacity = start, capacity
+        if number == 9:
+            node.type = pcc.NodeType.BOUNDARY
+        tm.tmm.add_node(node)
+    tm.tmm.add_conductive_coupling(1, 2, 2.0)
+    tm.tmm.add_conductive_coupling(2, 9, 1.0)
+    tm.parameters.add_parameter("qx", load)
+    tm.formulas.add_formula("QI2", "qx")
+    tm.formulas.parameters_with_derivatives.add_parameter("qx")
+    tm.heaters.define("h", heater)
+    return tm
+
+
+def temperatures(tm):
+    return np.array([tm.tmm.nodes.get_T(1), tm.tmm.nodes.get_T(2)])
+
+
+class TestSensitivities:
+    """The derivatives follow the heaters: against differences of whole solves."""
+
+    @staticmethod
+    def proportional():
+        heater = thermostat([1], [1], 280.0, 285.0, 20.0)
+        heater.transient_mode = tmm.TransientMode.PROPORTIONAL
+        heater.steady_mode = tmm.SteadyMode.PROPORTIONAL
+        return heater
+
+    @staticmethod
+    def controller():
+        heater = tmm.PidHeater()
+        heater.nodes.sensors = heater.nodes.loads = [1]
+        heater.set_point = 283.0
+        heater.proportional_gain, heater.integral_gain = 2.0, 0.02
+        return heater
+
+    @pytest.mark.parametrize("kind", ["proportional", "set_point"])
+    def test_steady(self, kind):
+        def solved(load):
+            heater = self.proportional()
+            if kind == "set_point":
+                heater.steady_mode = tmm.SteadyMode.SET_POINT
+                heater.steady_set_point = 283.0
+            tm = heated_chain(load, heater)
+            solver = tm.solvers.steady.steady_state
+            solver.set_settings(solvers.Settings(tolerance=1e-11, max_iterations=5000))
+            solver.initialize()
+            solver.solve()
+            return tm, solver
+
+        expected = (temperatures(solved(5.1)[0]) - temperatures(solved(4.9)[0])) / 0.2
+        _, solver = solved(5.0)
+        np.testing.assert_allclose(solver.jacobian()[:, 0], expected, atol=1e-6)
+        np.testing.assert_allclose(solver.linear_response(np.array([0.0, 1.0])), expected, atol=1e-6)
+        if kind == "set_point":
+            assert abs(expected[0]) < 1e-6
+
+    @pytest.mark.parametrize("kind", ["proportional", "controller"])
+    def test_transient(self, kind):
+        def solved(load):
+            tm = heated_chain(load, getattr(self, kind)())
+            solver = tm.solvers.sensitivity.jacobian_propagation
+            solver.set_settings(solvers.Settings(tolerance=1e-11, max_iterations=200))
+            solver.set_simulation_time(0.0, 100.0, 1.0, 100.0)
+            solver.initialize()
+            solver.solve()
+            return tm, solver
+
+        expected = (temperatures(solved(5.1)[0]) - temperatures(solved(4.9)[0])) / 0.2
+        _, solver = solved(5.0)
+        series = solver.output_model.jacobian
+        got = series.at(series.num_timesteps - 1)[:, 0]
+        np.testing.assert_allclose(got, expected, atol=1e-5)
