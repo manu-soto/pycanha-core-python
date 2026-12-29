@@ -1104,7 +1104,9 @@ inline void register_radiative(nb::module_& m) {
            "materials"_a,
            "Replace the optical properties WITHOUT rebuilding geometry "
            "(BOL/EOL swaps, sensitivity overrides): the new table must keep "
-           "the same face_material mapping and activity.")
+           "the same face_material mapping and activity. An accumulator keeps "
+           "the optics of its first batch: its result does not change, and it "
+           "refuses a batch with others (ValueError) until its reset().")
       .def("num_faces", &rad::RadiativeScene::num_faces,
            "Total faces (rows/cols of every result matrix).")
       .def("materials", &rad::RadiativeScene::materials, nb::rv_policy::copy,
