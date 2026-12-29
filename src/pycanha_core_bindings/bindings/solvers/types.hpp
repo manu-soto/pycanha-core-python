@@ -319,6 +319,9 @@ inline void register_periodic(nb::module_ &m) {
       "alternating in sign from step to step. A thermostat "
       "that cycles with a period that is not the model's has no periodic state: "
       "solve() then ends NOT_CONVERGED.\n\n"
+      "The native heaters go on from each period to the next, a controller with "
+      "its integral, and their totals (switch-ons, time on, duty cycle) are "
+      "those of the last period.\n\n"
       "report adds up the transients of every period; periodic_report has the "
       "figures of each period.");
   cls.def(nb::init<std::shared_ptr<ThermalMathematicalModel>>(), "tmm"_a,
