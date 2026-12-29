@@ -99,6 +99,28 @@ class TestGeometryModel:
         verts = np.asarray(model.mesh.vertices)
         assert verts.flags.writeable is False
 
+    def test_a_mesh_that_is_held_stays_as_it_is(self):
+        item = gmm.GeometryItem("panel", _rectangle(), gmm.ThermalMesh())
+        group = gmm.GeometryGroup("group")
+        group.add(item)
+        model = gmm.GeometryModel("demo")
+        model.add(group)
+
+        def meshes():
+            return [item.mesh, group.mesh, model.mesh, model.root_group_mesh]
+
+        held = meshes()
+        assert model.mesh is held[2]
+        vertices = [mesh.vertices for mesh in held]
+        kept = [array.copy() for array in vertices]
+        lift = np.array([0.0, 0.0, 5.0])
+        item.transform = gmm.CoordinateTransformation.from_translation(lift)
+        for old, new, array, was in zip(held, meshes(), vertices, kept):
+            assert new is not old
+            np.testing.assert_array_equal(new.vertices[:, 2], 5.0)
+            np.testing.assert_array_equal(array, was)
+            np.testing.assert_array_equal(old.vertices, was)
+
     def test_node_numbers_from_thermalmesh(self):
         tmesh = gmm.ThermalMesh()
         tmesh.node1_start = 100
