@@ -114,6 +114,51 @@ class TestOutput:
         assert series.num_timesteps == 11
         assert series.num_columns == 5
 
+    @pytest.mark.parametrize("initialize", [False, True])
+    def test_arrays_kept_from_a_solve_do_not_change(self, initialize, basic_tmm):
+        solver = run(basic_tmm, output_attributes={Attribute.T, Attribute.KL})
+        times, values = solver.output_model.T.times, solver.output_model.T.values
+        kept_times, kept_values = times.copy(), values.copy()
+
+        # The model is now at the end of the first run.
+        if initialize:
+            solver.deinitialize()
+            solver.set_simulation_time(0.0, 60000.0, 1000.0, 10000.0)
+            solver.initialize()
+        solver.solve()
+
+        np.testing.assert_array_equal(times, kept_times)
+        np.testing.assert_array_equal(values, kept_values)
+        new = solver.output_model
+        assert new.T.num_timesteps == (7 if initialize else 11)
+        assert new.conductive_couplings.num_timesteps == new.T.num_timesteps
+        np.testing.assert_array_equal(new.T.values[0], kept_values[-1])
+
+    def test_two_solvers_keep_their_own_results(self, basic_tmm):
+        first = run(basic_tmm)
+        values = first.output_model.T.values.copy()
+        second = run(basic_tmm, end=50000.0)
+
+        assert first.output_model.T.num_timesteps == 11
+        np.testing.assert_array_equal(first.output_model.T.values, values)
+        # The name stands for the last results.
+        models = basic_tmm.thermal_data.models
+        assert models.model_names == ["crank_nicolson"]
+        assert models.get_model("crank_nicolson") is second.output_model
+
+    def test_removed_results_stay_with_who_holds_them(self, basic_tmm):
+        solver = run(basic_tmm)
+        values = basic_tmm.thermal_data.models.get_model("crank_nicolson").T.values
+        kept = values.copy()
+        basic_tmm.thermal_data.models.remove_model("crank_nicolson")
+        solver.solve()
+        np.testing.assert_array_equal(values, kept)
+        assert basic_tmm.thermal_data.models.has_model("crank_nicolson")
+
+    def test_no_results_before_initialize(self, basic_tmm):
+        with pytest.raises(IndexError):
+            _ = CrankNicolson(basic_tmm).output_model
+
     def test_output_name_and_attributes_are_settings(self, basic_tmm):
         solver = run(
             basic_tmm,
