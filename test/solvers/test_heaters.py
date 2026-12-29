@@ -146,6 +146,26 @@ class TestHeaters:
         tm.heaters.reset("pid", 0.0)
         assert tm.heaters.status("pid").switch_ons == 0
 
+    def test_a_restored_model_solves_again_as_the_first_time(self):
+        tm = plate_and_sink(start=282.0)
+        tm.heaters.define("h", thermostat([1], [1], 280.0, 285.0, 40.0))
+        state = tmm.ModelState(tm.tmm)
+        solve_transient(tm, 33.0, 1.0)
+        first = tm.tmm.nodes.get_T(1), tm.heaters.status("h").time_on
+        assert tm.heaters.status("h").on
+
+        state.restore(tm.tmm)
+        assert (tm.tmm.time, tm.tmm.nodes.get_T(1), tm.tmm.nodes.get_qi(1)) == (0.0, 282.0, 0.0)
+        assert not tm.heaters.status("h").evaluated
+        solve_transient(tm, 33.0, 1.0)
+        assert (tm.tmm.nodes.get_T(1), tm.heaters.status("h").time_on) == first
+
+        with pytest.raises(ValueError, match="another model"):
+            state.restore(plate_and_sink().tmm)
+        tm.tmm.add_node(tmm.Node(3))
+        with pytest.raises(ValueError, match="added"):
+            state.restore(tm.tmm)
+
     def test_a_driver_can_evaluate_the_heaters_itself(self):
         tm = plate_and_sink(start=275.0)
         tm.heaters.define("h", thermostat([1], [1], 280.0, 285.0, 40.0))

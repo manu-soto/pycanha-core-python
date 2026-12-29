@@ -12,6 +12,7 @@
 #include <nanobind/stl/vector.h>
 
 #include "pycanha-core/tmm/heaters.hpp"
+#include "pycanha-core/tmm/modelstate.hpp"
 #include "pycanha-core/tmm/thermalmathematicalmodel.hpp"
 
 namespace nb = nanobind;
@@ -193,6 +194,20 @@ inline void register_heaters(nb::module_ &m) {
            "Evaluate every heater at the model's temperatures and time and write the loads, as the "
            "solvers do at each solver_loop callback. For a driver that runs operations outside the "
            "solvers.");
+
+  nb::class_<pycanha::ModelState>(
+      m, "ModelState",
+      "A copy of what solving a model changes in it: the temperatures, capacities and loads of the "
+      "nodes, the values of the couplings, the model time and what the heaters remember. For an "
+      "analysis that solves a model many times: restored before each solve, every solve starts from "
+      "the same place, and at the end the model is as it was found. Not in it: the parameters, the "
+      "tables and the formulas, and what a callback keeps outside the model.")
+      .def(nb::init<ThermalMathematicalModel &>(), "model"_a, "Copy the state of `model`.")
+      .def("restore", &pycanha::ModelState::restore, "model"_a,
+           "Put the values back in the model they were copied from. Unlike a value set by hand this "
+           "removes no formula and does not change who made the value. A heater defined since keeps its "
+           "state. Raises ValueError, and changes nothing, for another model or after a node or a "
+           "coupling was added, removed or moved.");
 }
 
 } // namespace pycanha::bindings::tmm
