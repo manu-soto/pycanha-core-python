@@ -1,5 +1,6 @@
 """Test the bindings of the native heaters (pycanha_core.tmm.Heaters)."""
 
+import numpy as np
 import pycanha_core as pcc
 import pytest
 
@@ -49,6 +50,46 @@ def solve_transient(tm, end, step):
     solver.initialize()
     solver.solve()
     solver.deinitialize()
+
+
+class TestAcrossSolves:
+    def test_the_duty_cycle_counts_the_steps_of_every_solve(self):
+        tm = plate_and_sink(start=282.0)
+        tm.heaters.define("h", thermostat([1], [1], 280.0, 285.0, 40.0))
+        for _ in range(3):
+            solve_transient(tm, 200.0, 1.0)
+        status = tm.heaters.status("h")
+        assert 0.0 < status.duty_cycle < 1.0
+        assert status.duty_cycle == pytest.approx(status.time_on / 600.0)
+
+    def test_a_periodic_state_keeps_the_integral_of_a_controller(self):
+        def model():
+            tm = plate_and_sink(start=290.0)
+            tm.parameters.add_table(
+                "load",
+                tmm.LookupTable1D(np.linspace(0.0, 400.0, 5), np.array([0.0, 8.0, 0.0, 4.0, 0.0])),
+                evaluated_at="time",
+            )
+            tm.formulas.add_formula("QS1", "load")
+            pid = tmm.PidHeater()
+            pid.nodes.sensors = pid.nodes.loads = [1]
+            pid.set_point = 290.0
+            pid.proportional_gain, pid.integral_gain = 1.0, 0.01
+            tm.heaters.define("pid", pid)
+            return tm
+
+        tm = model()
+        solver = tm.solvers.transient.periodic_state
+        solver.set_settings(solvers.Settings(tolerance=1e-7, max_iterations=100))
+        solver.set_simulation_time(0.0, 400.0, 2.0, 400.0)
+        solver.initialize()
+        solver.solve()
+        assert solver.converged
+        # The mean of the load is 3 W and the sink takes 20 W: the controller
+        # settles around 17 W, which only its integral can give at the set point.
+        status = tm.heaters.status("pid")
+        assert status.integral == pytest.approx(17.0, abs=1.5)
+        assert tm.tmm.nodes.get_T(1) == pytest.approx(290.0, abs=2.0)
 
 
 class TestHeaters:

@@ -102,7 +102,8 @@ inline void register_heater_types(nb::module_ &m) {
                         "temperature (kelvin). In a transient the integral and the derivative are taken "
                         "over each time step and kept when the step ends; the integral does not grow while "
                         "the power is saturated in the direction the error pushes. In a steady state each "
-                        "evaluation is one unit of pseudo-time. Every solve starts the terms from zero.")
+                        "evaluation is one unit of pseudo-time. Every solve starts the terms from zero; "
+                        "a PeriodicState carries them from each period to the next.")
       .def(nb::init<>(), "A controller with the default values.")
       .def_rw("nodes", &PidHeater::nodes, "Sensor and load nodes.")
       .def_rw("set_point", &PidHeater::set_point, "[K]")
@@ -129,8 +130,8 @@ inline void register_heater_types(nb::module_ &m) {
       .def_ro("time_on", &HeaterStatus::time_on,
               "Transient: the time [s] of the steps that ended with the heater on.")
       .def_ro("duty_cycle", &HeaterStatus::duty_cycle,
-              "Transient: time_on over the time since the first solve or the last reset. Steady state: "
-              "the power over the power available.")
+              "Transient: time_on over the length of the time steps counted since the first solve or "
+              "the last reset. Steady state: the power over the power available.")
       .def_ro("proportional", &HeaterStatus::proportional, "PID: the proportional term [W].")
       .def_ro("integral", &HeaterStatus::integral, "PID: the integral term [W].")
       .def_ro("derivative", &HeaterStatus::derivative, "PID: the derivative term [W].");
