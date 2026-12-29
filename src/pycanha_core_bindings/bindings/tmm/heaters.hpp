@@ -198,15 +198,16 @@ inline void register_heaters(nb::module_ &m) {
   nb::class_<pycanha::ModelState>(
       m, "ModelState",
       "A copy of what solving a model changes in it: the temperatures, capacities and loads of the "
-      "nodes, the values of the couplings, the model time and what the heaters remember. For an "
-      "analysis that solves a model many times: restored before each solve, every solve starts from "
-      "the same place, and at the end the model is as it was found. Not in it: the parameters, the "
-      "tables and the formulas, and what a callback keeps outside the model.")
+      "nodes, the values of the couplings, the model time, the values of the parameters, which a "
+      "callback may set, and what the heaters remember. For an analysis that solves a model many "
+      "times: restored before each solve, every solve starts from the same place, and at the end the "
+      "model is as it was found. Not in it: the tables and the formulas, and what a callback keeps "
+      "outside the model.")
       .def(nb::init<ThermalMathematicalModel &>(), "model"_a, "Copy the state of `model`.")
       .def("restore", &pycanha::ModelState::restore, "model"_a,
            "Put the values back in the model they were copied from. Unlike a value set by hand this "
-           "removes no formula and does not change who made the value. A heater defined since keeps its "
-           "state. Raises ValueError, and changes nothing, for another model or after a node or a "
+           "removes no formula and does not change who made the value. A heater or a parameter defined "
+           "since keeps its own. Raises ValueError, and changes nothing, for another model or after a node or a "
            "coupling was added, removed or moved.");
 }
 
