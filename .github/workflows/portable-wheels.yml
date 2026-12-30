@@ -42,8 +42,8 @@ jobs:
         run: |
           echo "/opt/python/cp312-cp312/bin" >> "$GITHUB_PATH"
           /opt/python/cp312-cp312/bin/python -m pip install -q conan cmake ninja build
-          gcc --version | head -1
-          ldd --version | head -1
+          gcc -dumpfullversion
+          rpm -q glibc
           echo "CONAN_HOME=$PWD/conan-home" >> "$GITHUB_ENV"
       - uses: actions/cache@v5
         with:
@@ -110,6 +110,114 @@ jobs:
           for v in 3.12 3.13 3.14 3.15; do
             uv venv -q --python $v /tmp/v$v
             uv pip install -q --python /tmp/v$v/bin/python wheel/*.whl pytest
+            echo "== Python $v"
+            (cd test && /tmp/v$v/bin/python -m pytest -q -p no:cacheprovider . 2>&1 | tail -8) || true
+          done
+
+  macos:
+    name: build for macOS 14
+    runs-on: macos-26
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      CC: clang
+      CXX: clang++
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+    steps:
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/checkout@v7
+        with:
+          path: pycanha-core-python
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: manu-soto/pycanha-core
+          ref: ${{ env.CORE_REF }}
+          path: pycanha-core
+          persist-credentials: false
+      - name: Tools
+        run: |
+          python -m pip install -q conan cmake ninja build
+          xcodebuild -downloadComponent MetalToolchain
+          echo "CONAN_HOME=$PWD/conan-home" >> "$GITHUB_ENV"
+      - uses: actions/cache@v5
+        with:
+          path: conan-home/p
+          key: conan-macos14-${{ hashFiles('pycanha-core/conanfile.py') }}
+      - name: Dependencies and core
+        run: |
+          B=pycanha-core-python/src/pycanha_core_bindings
+          P=$B/pycanha-core-conan-profile
+          conan export pycanha-core
+          conan install $B -pr:h=$P -pr:b=$P --build=missing \
+            -of pycanha-core-python/build/conan-deps \
+            -c tools.build:skip_test=True \
+            -o "pycanha-core*:PYCANHA_OPTION_USE_MKL=False"
+      - name: Wheel
+        run: |
+          cd pycanha-core-python
+          python -m build --wheel \
+            -Ccmake.define.CMAKE_TOOLCHAIN_FILE="$PWD/build/conan-deps/conan_toolchain.cmake"
+          ls -la dist
+          mkdir /tmp/x && unzip -q dist/*.whl -d /tmp/x
+          find /tmp/x -name '*.so' -exec vtool -show-build {} \; -exec otool -L {} \;
+      - name: The kernels, with and without the deployment target
+        run: |
+          mkdir metallibs
+          for m in $(find conan-home -name '*.metallib'); do
+            n=$(basename "$m" .metallib)
+            cp "$m" "metallibs/$n-target14.metallib"
+            env -u MACOSX_DEPLOYMENT_TARGET xcrun metal -Wno-unused-variable -c "${m%.metallib}.metal" -o /tmp/k.air
+            env -u MACOSX_DEPLOYMENT_TARGET xcrun metallib /tmp/k.air -o "metallibs/$n-plain.metallib"
+          done
+          ls -la metallibs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheel-macos
+          path: |
+            pycanha-core-python/dist/*.whl
+            metallibs/*.metallib
+
+  macos-test:
+    name: test on macOS 15
+    needs: macos
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: wheel-macos
+          path: art
+      - name: Load the kernels
+        run: |
+          sw_vers
+          cat > /tmp/load.swift <<'S'
+          import Foundation
+          import Metal
+          let device = MTLCreateSystemDefaultDevice()!
+          print(device.name)
+          for path in CommandLine.arguments.dropFirst() {
+              do {
+                  let library = try device.makeLibrary(URL: URL(fileURLWithPath: path))
+                  print("loads", path, library.functionNames)
+              } catch { print("FAILS", path, error) }
+          }
+          S
+          swift /tmp/load.swift $(find art -name '*.metallib' | sort)
+      - name: Tests
+        if: always()
+        run: |
+          pip install -q uv
+          for v in 3.12 3.15; do
+            uv venv -q --python $v /tmp/v$v
+            uv pip install -q --python /tmp/v$v/bin/python $(find art -name '*.whl') pytest
             echo "== Python $v"
             (cd test && /tmp/v$v/bin/python -m pytest -q -p no:cacheprovider . 2>&1 | tail -8) || true
           done
