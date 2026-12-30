@@ -29,6 +29,8 @@ jobs:
     # outside, in test-linux. The image brings GCC 14, patchelf and auditwheel.
     container: ${{ matrix.os == 'ubuntu' && 'quay.io/pypa/manylinux_2_28_x86_64' || '' }}
     timeout-minutes: 60
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
 
     steps:
       - name: Setup python (Linux)
@@ -292,6 +294,16 @@ jobs:
 
       - name: Check out pycanha-core-python repo
         uses: actions/checkout@v7
+        with:
+          path: pycanha-project/pycanha-core-python
+
+      # The tests read reference files of the core from the folder beside.
+      - name: Check out pycanha-core repo at version
+        uses: actions/checkout@v7
+        with:
+          repository: pycanha-project/pycanha-core
+          path: pycanha-project/pycanha-core
+          ref: v${{ needs.build-unix.outputs.version }}
 
       - name: Download the wheel
         uses: actions/download-artifact@v8
@@ -329,11 +341,11 @@ jobs:
         shell: bash
 
       - name: Run tests
-        run: pytest
+        run: cd pycanha-project/pycanha-core-python && pytest
         shell: bash
 
       - name: Type-check the installed package
-        run: python -m mypy --config-file= test/stubs/probe.py
+        run: cd pycanha-project/pycanha-core-python && python -m mypy --config-file= test/stubs/probe.py
         shell: bash
 
       # The generated stubs against the runtime module, of the wheel
@@ -341,6 +353,7 @@ jobs:
       - name: Compare stubs with the runtime (stubtest)
         if: matrix.python-version == '3.12'
         run: |
+          cd pycanha-project/pycanha-core-python
           python -m mypy.stubtest pycanha_core \
             --mypy-config-file test/stubs/stubtest.ini \
             --allowlist test/stubs/stubtest_allowlist.txt \
