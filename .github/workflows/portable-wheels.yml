@@ -1,4 +1,5 @@
 # Trial of wheels that install on more systems. Not for merging.
+# The wheel comes from the run that built it, 52659120043.
 name: portable wheels (trial)
 
 on:
@@ -7,110 +8,63 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: portable-wheels-manu
   cancel-in-progress: true
 
-env:
-  CORE_REF: try/portable-core-manu
-
 jobs:
-  linux:
-    name: build in manylinux_2_28
-    runs-on: ubuntu-latest
-    container: quay.io/pypa/manylinux_2_28_x86_64
-    timeout-minutes: 90
-    defaults:
-      run:
-        shell: bash
-    env:
-      CC: gcc
-      CXX: g++
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          path: pycanha-core-python
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: manu-soto/pycanha-core
-          ref: ${{ env.CORE_REF }}
-          path: pycanha-core
-          persist-credentials: false
-      - name: Tools
-        run: |
-          echo "/opt/python/cp312-cp312/bin" >> "$GITHUB_PATH"
-          /opt/python/cp312-cp312/bin/python -m pip install -q conan cmake ninja build
-          gcc -dumpfullversion
-          rpm -q glibc
-          echo "CONAN_HOME=$PWD/conan-home" >> "$GITHUB_ENV"
-      - uses: actions/cache@v5
-        with:
-          path: conan-home/p
-          key: conan-manylinux228-gcc14-${{ hashFiles('pycanha-core/conanfile.py') }}
-      - name: Dependencies and core
-        run: |
-          B=pycanha-core-python/src/pycanha_core_bindings
-          P=$B/pycanha-core-conan-profile
-          conan export pycanha-core
-          conan install $B -pr:h=$P -pr:b=$P --build=missing \
-            -of pycanha-core-python/build/conan-deps \
-            -c tools.build:skip_test=True \
-            -o "pycanha-core*:PYCANHA_OPTION_USE_MKL=True"
-      - name: Wheel
-        run: |
-          cd pycanha-core-python
-          python -m build --wheel \
-            -Ccmake.define.CMAKE_TOOLCHAIN_FILE="$PWD/build/conan-deps/conan_toolchain.cmake"
-          auditwheel show dist/*.whl
-          auditwheel repair dist/*.whl --plat manylinux_2_28_x86_64 \
-            --exclude 'libmkl_*.so*' --exclude 'libiomp5.so*' -w wheelhouse
-          ls -la dist wheelhouse
-      - uses: actions/upload-artifact@v7
-        with:
-          name: wheel-linux
-          path: pycanha-core-python/wheelhouse/*.whl
-
   linux-test:
-    name: test the bindings and pycanha
-    needs: linux
+    name: pycanha on several Pythons
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
-        with:
-          path: bindings
       - uses: actions/checkout@v7
         with:
           repository: manu-soto/pycanha
           ref: manu-0.24-22
           path: pycanha
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           name: wheel-linux
           path: wheel
+          run-id: 52659120043
+          github-token: ${{ github.token }}
       - name: Libraries
         run: |
           pip install -q uv
           sudo apt-get update -q
           sudo apt-get install -yq mesa-vulkan-drivers libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 > /dev/null
           echo "VK_DRIVER_FILES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json)" >> "$GITHUB_ENV"
-      - name: Bindings
-        run: |
-          for v in 3.12 3.15; do
+          echo "QT_QPA_PLATFORM=offscreen" >> "$GITHUB_ENV"
+          lscpu | grep "Model name"
+          sed -i 's/requires-python = ">=3.13"/requires-python = ">=3.12"/' pycanha/pyproject.toml
+          for v in 3.12 3.13; do
             uv venv -q --python $v /tmp/v$v
-            uv pip install -q --python /tmp/v$v/bin/python wheel/*.whl pytest
-            echo "== Python $v"
-            (cd bindings/test && /tmp/v$v/bin/python -m pytest -q -p no:cacheprovider . 2>&1 | grep -E "passed|failed|FAILED|ERROR") || true
+            uv pip install -q --python /tmp/v$v/bin/python wheel/*.whl -e ./pycanha pytest pytest-qt
+            uv pip list -q --python /tmp/v$v/bin/python | grep -E "^(numpy|scipy) "
           done
-      - name: pycanha with Python 3.12
-        if: always()
+      - name: The test that failed, on both
         run: |
           cd pycanha
-          sed -i 's/requires-python = ">=3.13"/requires-python = ">=3.12"/' pyproject.toml
-          uv pip install -q --python /tmp/v3.12/bin/python -e . pytest-qt
-          QT_QPA_PLATFORM=offscreen /tmp/v3.12/bin/python -m pytest -q -p no:cacheprovider . 2>&1 | grep -E "passed|failed|FAILED|ERROR" || true
+          for v in 3.12 3.13; do
+            echo "== Python $v"
+            /tmp/v$v/bin/python -m pytest -q -p no:cacheprovider tests/orbit/test_planet_maps.py \
+              -k repeated_views 2>&1 | grep -E "^E |passed|failed" || true
+          done
+      - name: The whole suite, on both
+        run: |
+          cd pycanha
+          for v in 3.12 3.13; do
+            /tmp/v$v/bin/python -m pytest -q -p no:cacheprovider . > /tmp/log$v 2>&1 &
+          done
+          wait
+          for v in 3.12 3.13; do
+            echo "== Python $v"
+            grep -E "^E  .*(tolerance|difference)|passed|failed|FAILED|ERROR" /tmp/log$v || true
+          done
