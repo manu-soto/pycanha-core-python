@@ -6,7 +6,7 @@
 pip install pycanha-core
 ```
 
-Wheels are published for Python 3.13 and later on Windows, Linux and macOS.
+Wheels are published for Python 3.12 and later on Windows, Linux and macOS.
 
 ## From source
 
@@ -19,13 +19,14 @@ pycanha-project/
 ```
 
 The build needs Conan, CMake and a compiler with C++23 support. The bundled
-Conan profile selects GCC 15 on Linux, MSVC 19.5x on Windows and Apple Clang 21
+Conan profile selects the GCC that `CC` and `CXX` name on Linux, 14 or later
+and GCC 15 by default, MSVC 19.5x on Windows and Apple Clang 21
 on macOS, matching the compilers used by the CI.
 
 ```bash
 cd pycanha-project
 conan export ./pycanha-core
-conan install ./pycanha-core-python/src/pycanha_core_bindings \
+CC=gcc-15 CXX=g++-15 conan install ./pycanha-core-python/src/pycanha_core_bindings \
   -pr:h=./pycanha-core-python/src/pycanha_core_bindings/pycanha-core-conan-profile \
   -pr:b=./pycanha-core-python/src/pycanha_core_bindings/pycanha-core-conan-profile \
   --build=pycanha-core/* \
@@ -38,7 +39,7 @@ CC=gcc-15 CXX=g++-15 pip install . \
   --config-settings=cmake.define.CMAKE_TOOLCHAIN_FILE="$PWD/build/conan-deps/conan_toolchain.cmake"
 ```
 
-`CC` and `CXX` select the same compiler as the Conan profile. On Windows, run
+Set `CC` and `CXX` to the same compiler in both steps. On Windows, run
 the `pip install` from a shell with the MSVC environment loaded instead. On
 macOS, use `CC=clang CXX=clang++`.
 
