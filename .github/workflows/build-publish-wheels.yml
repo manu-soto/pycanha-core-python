@@ -52,6 +52,9 @@ jobs:
         run: |
           echo "CC=clang" >> "$GITHUB_ENV"
           echo "CXX=clang++" >> "$GITHUB_ENV"
+          # Without it the wheel is for the macOS of the runner and later ones.
+          # 14 is the oldest the Metal backend of the core accepts.
+          echo "MACOSX_DEPLOYMENT_TARGET=14.0" >> "$GITHUB_ENV"
 
       - name: Check out pycanha-core-python repo
         uses: actions/checkout@v7

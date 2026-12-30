@@ -38,6 +38,10 @@ compiler.cppstd = 23
 compiler.libcxx = libc++
 compiler.version = 21
 os = Macos
+# The oldest macOS the wheel runs on; the dependencies are built for it too.
+{% if os.getenv("MACOSX_DEPLOYMENT_TARGET") %}
+os.version = {{ os.getenv("MACOSX_DEPLOYMENT_TARGET") }}
+{% endif %}
 
 [buildenv]
 CC = clang
