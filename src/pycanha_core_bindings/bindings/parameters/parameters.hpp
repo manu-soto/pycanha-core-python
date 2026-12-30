@@ -221,9 +221,10 @@ inline void register_tables(nb::module_ &m) {
            "The value at an argument.")
       .def("slope", &Table::slope, "argument"_a,
            "The derivative at an argument: the slope of the segment with "
-           "linear interpolation, zero for the stepped methods and beyond the "
-           "ends of a CONSTANT extrapolation. At a point of the table it is "
-           "the slope of the segment above it.")
+           "linear interpolation, zero between the points of a stepped table "
+           "and beyond the ends of a CONSTANT extrapolation; a LINEAR one has "
+           "the slope of its end segment, whatever the interpolation. At a "
+           "point of the table it is the slope of the segment above it.")
       .def("mean", &Table::mean, "from_"_a, "to"_a,
            "The mean of the table between two arguments, its integral over "
            "them divided by their difference, in either order; the value at "
