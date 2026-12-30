@@ -13,7 +13,7 @@ permissions:
 
 env:
   PYCANHA_REF: checks/ninth
-  WHEEL_RUN: "52711608495"
+  WHEEL_RUN: "52734224304"
 
 jobs:
   decks:
