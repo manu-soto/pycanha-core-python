@@ -12,7 +12,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # errors in the IDE even though the build is clean).
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-find_package(Python COMPONENTS Interpreter Development REQUIRED)
+# Development.Module, not Development: an extension module does not link
+# libpython, and the manylinux images do not ship it.
+find_package(Python COMPONENTS Interpreter Development.Module REQUIRED)
 
 # On Linux nanobind compiles its library with -mtls-dialect=gnu2 when the
 # compiler accepts it. Its trampolines hold a thread-local variable, so the
