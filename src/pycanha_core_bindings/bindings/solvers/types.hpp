@@ -106,9 +106,10 @@ inline void register_steady(nb::module_ &m) {
            "taken at its converged value: its own temperature dependence is not "
            "in the tangent.\n\n"
            "Raises RuntimeError when the solver is not initialized or the last "
-           "solve() did not converge, and ValueError when no derivative "
-           "parameter is selected or a selected one enters no parameter "
-           "formula.")
+           "solve() did not converge, ModelChangedError when the structure of "
+           "the model changed since initialize(), and ValueError when no "
+           "derivative parameter is selected or a selected one enters no "
+           "parameter formula.")
       .def_prop_ro("derivative_parameter_names",
                    &SteadyState::derivative_parameter_names,
                    "The parameters of the columns of the last jacobian().")
