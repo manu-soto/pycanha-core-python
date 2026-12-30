@@ -338,8 +338,12 @@ class TestNumbersAbove32Bits:
         np.testing.assert_array_equal(
             model.nodes.get_values(temperature, np.array([1, 2])), before
         )
-        # Whole numbers read as floats are the nodes they name.
-        for value, dtype in enumerate((np.float64, np.float32, np.float16, np.longdouble)):
+        # Whole numbers read as floats are the nodes they name. A long double is
+        # one of them on Windows; where it is wider no call takes its arrays.
+        dtypes = [np.float64, np.float32, np.float16]
+        if np.dtype(np.longdouble).itemsize == 8:
+            dtypes.append(np.longdouble)
+        for value, dtype in enumerate(dtypes):
             numbers = np.array([1, 2], dtype=dtype)
             report = model.nodes.set_values(temperature, numbers, np.array([5.0, value]))
             assert report.accepted == 2
