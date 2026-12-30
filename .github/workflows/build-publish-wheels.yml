@@ -18,7 +18,8 @@ jobs:
       fail-fast: False
       matrix:
         os: [ubuntu, macos]
-        python-version: [3.13, 3.14, 3.15]
+        # The wheel is of the stable ABI: built once, it serves the later ones.
+        python-version: ["3.12"]
 
     name: ${{ matrix.os }} with Python ${{ matrix.python-version }} built and tests
     # Match pycanha-core's CI runners: ubuntu-26.04 / macos-26 (windows uses its own job).
@@ -220,7 +221,7 @@ jobs:
         shell: bash
 
       - name: Extract stubs from wheel (Linux only)
-        if: matrix.os == 'ubuntu' && matrix.python-version == '3.13'
+        if: matrix.os == 'ubuntu' && matrix.python-version == '3.12'
         run: |
           cd pycanha-project/pycanha-core-python
           mkdir -p stubs
@@ -242,7 +243,7 @@ jobs:
         shell: bash
 
       - name: Validate extracted stubs
-        if: matrix.os == 'ubuntu' && matrix.python-version == '3.13'
+        if: matrix.os == 'ubuntu' && matrix.python-version == '3.12'
         run: |
           cd pycanha-project/pycanha-core-python/stubs
           for f in __init__.pyi gmm.pyi tmm.pyi parameters.pyi solvers/__init__.pyi solvers/steady.pyi \
@@ -254,7 +255,7 @@ jobs:
         shell: bash
 
       - name: Upload stubs artifact
-        if: matrix.os == 'ubuntu' && matrix.python-version == '3.13'
+        if: matrix.os == 'ubuntu' && matrix.python-version == '3.12'
         uses: actions/upload-artifact@v7
         with:
           name: generated-stubs
@@ -266,7 +267,7 @@ jobs:
           path: pycanha-project/pycanha-core-python/dist/*.whl
 
       - name: Upload sdist
-        if: matrix.os == 'ubuntu' && matrix.python-version == '3.13'
+        if: matrix.os == 'ubuntu' && matrix.python-version == '3.12'
         uses: actions/upload-artifact@v7
         with:
           name: pycanha-dist-files-sdist
@@ -277,7 +278,7 @@ jobs:
     strategy:
       fail-fast: False
       matrix:
-        python-version: [3.13, 3.14, 3.15]
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
 
     name: ubuntu with Python ${{ matrix.python-version }} tests of the wheel
     runs-on: ubuntu-26.04
@@ -295,7 +296,7 @@ jobs:
       - name: Download the wheel
         uses: actions/download-artifact@v8
         with:
-          name: pycanha-dist-files-ubuntu-${{ matrix.python-version }}
+          name: pycanha-dist-files-ubuntu-3.12
           path: dist
 
       - name: Install the wheel
@@ -338,7 +339,7 @@ jobs:
       # The generated stubs against the runtime module, of the wheel
       # that carries them: a stub that drifts from the compiled module fails here.
       - name: Compare stubs with the runtime (stubtest)
-        if: matrix.python-version == '3.13'
+        if: matrix.python-version == '3.12'
         run: |
           python -m mypy.stubtest pycanha_core \
             --mypy-config-file test/stubs/stubtest.ini \
@@ -351,7 +352,7 @@ jobs:
     strategy:
       fail-fast: False
       matrix:
-        python-version: [3.13, 3.14, 3.15]
+        python-version: ["3.12"]
 
     name: windows with Python ${{ matrix.python-version }} built and tests
     # Match pycanha-core's CI runner (Visual Studio 2026 / MSVC v195).

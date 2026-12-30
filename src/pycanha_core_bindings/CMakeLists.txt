@@ -1,5 +1,5 @@
 
-cmake_minimum_required(VERSION 3.25)
+cmake_minimum_required(VERSION 3.26)
 
 project(pycanha_core_bindings LANGUAGES CXX)
 
@@ -13,8 +13,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Development.Module, not Development: an extension module does not link
-# libpython, and the manylinux images do not ship it.
-find_package(Python COMPONENTS Interpreter Development.Module REQUIRED)
+# libpython, and the manylinux images do not ship it. SABIModule is the stable
+# ABI, which wheel.py-api in pyproject.toml puts in the name of the wheel.
+find_package(Python REQUIRED
+    COMPONENTS Interpreter Development.Module Development.SABIModule)
 
 # On Linux nanobind compiles its library with -mtls-dialect=gnu2 when the
 # compiler accepts it. Its trampolines hold a thread-local variable, so the
@@ -26,7 +28,7 @@ set(NB_HAS_MTLS_GNU2 OFF CACHE INTERNAL "")
 find_package(nanobind CONFIG REQUIRED)
 find_package(pycanha-core CONFIG REQUIRED)
 
-nanobind_add_module(pycanha_core MODULE
+nanobind_add_module(pycanha_core MODULE STABLE_ABI
     pycanha-core-wrapper.cpp
 )
 

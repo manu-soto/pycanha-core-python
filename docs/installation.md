@@ -6,7 +6,7 @@
 pip install pycanha-core
 ```
 
-Wheels are published for Python 3.13 and later on Windows, Linux and macOS.
+Wheels are published for Python 3.12 and later on Windows, Linux and macOS.
 
 ## From source
 
