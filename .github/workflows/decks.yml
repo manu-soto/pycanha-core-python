@@ -12,8 +12,8 @@ permissions:
   actions: read
 
 env:
-  PYCANHA_REF: checks/eighth
-  WHEEL_RUN: "52690854489"
+  PYCANHA_REF: checks/ninth
+  WHEEL_RUN: "52711608495"
 
 jobs:
   decks:
