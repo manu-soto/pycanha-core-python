@@ -93,7 +93,51 @@ def order():
     return model
 
 
+def long_names():
+    """Names, labels and an expression longer than ESATAN takes."""
+    model = t.chain("the_name_of_the_model_is_a_long_one")
+    names = [f"a_name_of_twenty_{end}" for end in ("two_1", "two_2", "tw")]
+    for name, value in zip(names, (2.0, 0.3, 0.5), strict=True):
+        model.tmm.parameters.add_parameter(name, value)
+    model.tmm.add_temperature_variable("conductivity_of_the_panel", [200.0, 400.0], [1.0, 3.0])
+    ids = [model.tmm.add_submodel(f"the_panel_of_the_side_plus_{side}") for side in "xy"]
+    for number, submodel in enumerate(ids, start=1):
+        model.tmm.add_node(7, submodel=submodel)
+        model.tmm.nodes.set_T(7, 280.0 + number, submodel=submodel)
+        model.tmm.nodes.set_C(7, 1.0, submodel=submodel)
+        ends = {"submodel_1": t.keys.ROOT, "submodel_2": submodel}
+        model.tmm.add_conductive_coupling(number, 7, 0.1 * number, **ends)
+    one = "GL(1,2)"
+    t.add_formulas(
+        model,
+        {
+            one: " * ".join(names),
+            "QI2": "conductivity_of_the_panel(T3)",
+            "QI3": " + ".join(["a_name_of_twenty_tw * 0.02"] * 60),
+            f"QI:{'the_panel_of_the_side_plus_y'}:7": "0.1 * conductivity_of_the_panel(T1, T3)",
+        },
+    )
+    return model
+
+
+def at_the_limit():
+    """The longest expressions of a data block that the writer leaves there."""
+    model = t.chain("limit")
+    model.tmm.parameters.add_parameter("power", 0.5)
+    t.add_formulas(
+        model,
+        {
+            "QI1": " + ".join(["power * 0.05"] * 38),
+            "GL(1,2)": " + ".join(["power * 0.02"] * 38),
+            "GR(3,99)": " + ".join(["T3 * 0.0000001"] * 20),
+        },
+    )
+    return model
+
+
 CASES = {
+    "long_names": long_names,
+    "limit": at_the_limit,
     "chain": t.chain,
     "panel": t.with_panel,
     "formulas": t.with_formulas,
@@ -113,7 +157,7 @@ for name, make in CASES.items():
             tag = f"{name}_{units}_{kind}"
             one = {}
             try:
-                labels = {1: "PANEL, it's", 2: "BOX"} if name == "one_way" else None
+                labels = {1: "PANEL, it's", 2: "the box of the electronics, " * 9} if name == "one_way" else None
                 report = write_analysis_file(
                     make(),
                     OUT / f"{tag}.deck",
