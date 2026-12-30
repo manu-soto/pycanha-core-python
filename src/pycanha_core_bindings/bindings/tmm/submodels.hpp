@@ -256,8 +256,9 @@ void bind_flatten_and_copy(nb::class_<Model> &cls) {
           "submodels; solving needs no flattening.\n\n"
           "ROOT nodes keep their numbers; node n of the j-th submodel (j = 1, "
           "2, ... in id order) becomes j * 10**k + n, with k the number of "
-          "decimal digits of the largest number of the model. Couplings and "
-          "formulas follow their nodes. The submodels stay registered, empty. "
+          "decimal digits of the largest number of the model. Couplings, "
+          "formulas and heaters follow their nodes. The submodels stay "
+          "registered, empty. "
           "Returns the FlattenMapping unflatten() takes.\n\n"
           "Raises ValueError, and changes nothing, when a new number is outside "
           "the range of the node numbers, two nodes would share one, or a "
@@ -278,7 +279,9 @@ void bind_flatten_and_copy(nb::class_<Model> &cls) {
            "skipped, and so are those whose submodel was removed, with a "
            "warning. Raises ValueError, and changes nothing, for a mapping "
            "that is not sorted, when a node already has the place one would "
-           "get back, or for a formula as in flatten().")
+           "get back, or for a formula as in flatten(). A heater of a node "
+           "that returned stays on it, and refuses to solve until the node is "
+           "in ROOT again.")
       .def(
           "flattened",
           [](const Model &self, const Name &new_name, bool with_thermal_data) {
