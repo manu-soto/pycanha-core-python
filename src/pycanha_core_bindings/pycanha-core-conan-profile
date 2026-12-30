@@ -38,17 +38,21 @@ compiler.cppstd = 23
 compiler.libcxx = libc++
 compiler.version = 21
 os = Macos
+{% if os.getenv("MACOSX_DEPLOYMENT_TARGET") %}
+os.version = {{ os.getenv("MACOSX_DEPLOYMENT_TARGET") }}
+{% endif %}
 
 [buildenv]
 CC = clang
 CXX = clang++
 
 {% else %}
-# Linux gcc
+# Linux gcc: the one CC names, gcc-15 if it names none. The core needs 14 or later.
+{% set cc = os.getenv("CC", "gcc-15") %}
 compiler = gcc
 compiler.cppstd = 23
 compiler.libcxx = libstdc++11
-compiler.version = 15
+compiler.version = {{ detect_api.default_compiler_version("gcc", detect_api.detect_gcc_compiler(cc)[1]) }}
 os = Linux
 
 [buildenv]
@@ -58,7 +62,7 @@ os = Linux
 # auditwheel-repair step in the CI now derives the manylinux platform automatically from
 # the runner's glibc instead of hardcoding manylinux_2_39. Use the auditwheel tool to
 # check wheel/manylinux compatibility.
-CC = gcc-15
-CXX = g++-15
+CC = {{ cc }}
+CXX = {{ os.getenv("CXX", "g++-15") }}
 
 {% endif %}
