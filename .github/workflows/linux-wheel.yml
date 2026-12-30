@@ -1,0 +1,155 @@
+name: Linux wheel
+
+# The Linux wheel of this fork's bindings for Python 3.13, built against the
+# core of the fork at CORE_REF: the steps of build-publish-wheels.yml without
+# the other platforms and without publishing, and pycanha at PYCANHA_REF checked
+# with it. A push to this branch starts it.
+
+on:
+  push:
+    branches: [checks/ninth-wheel]
+
+permissions:
+  contents: read
+
+env:
+  CORE_REPOSITORY: manu-soto/pycanha-core
+  CORE_REF: checks/ninth
+  PYCANHA_REF: checks/ninth
+  CC: gcc-15
+  CXX: g++-15
+
+jobs:
+  wheel:
+    name: ubuntu with Python 3.13
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install python dependencies
+        run: python -m pip install conan cmake ninja build auditwheel
+
+      - name: Check out the bindings
+        uses: actions/checkout@v7
+        with:
+          path: pycanha-core-python
+
+      - name: Check out the core
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.CORE_REPOSITORY }}
+          ref: ${{ env.CORE_REF }}
+          path: pycanha-core
+
+      - name: Conan prepare
+        run: |
+          BINDINGS="pycanha-core-python/src/pycanha_core_bindings"
+          PROFILE="$BINDINGS/pycanha-core-conan-profile"
+          conan export pycanha-core
+          conan install "$BINDINGS" \
+            -pr:h="$PROFILE" -pr:b="$PROFILE" \
+            --build=missing \
+            -of pycanha-core-python/build/conan-deps \
+            -o "pycanha-core*:PYCANHA_OPTION_USE_MKL=True"
+
+      - name: Build the wheel
+        working-directory: pycanha-core-python
+        run: |
+          python -m build --wheel \
+            -Ccmake.define.CMAKE_TOOLCHAIN_FILE="$(pwd)/build/conan-deps/conan_toolchain.cmake"
+
+      - name: Repair wheel with auditwheel
+        working-directory: pycanha-core-python
+        run: |
+          sudo apt-get update && sudo apt-get install -y patchelf
+          auditwheel show dist/*.whl
+          auditwheel repair dist/*.whl --plat auto \
+            --exclude 'libmkl_*.so*' --exclude 'libiomp5.so*' -w repaired
+          ls -l repaired
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-wheel
+          path: pycanha-core-python/repaired/*.whl
+          retention-days: 3
+
+      - name: Install lavapipe (software Vulkan)
+        run: |
+          sudo apt-get install -y mesa-vulkan-drivers
+          ICD=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)
+          echo "VK_ICD_FILENAMES=$ICD" >> "$GITHUB_ENV"
+          echo "VK_DRIVER_FILES=$ICD" >> "$GITHUB_ENV"
+
+      - name: Test the repaired wheel
+        working-directory: pycanha-core-python
+        run: |
+          python -m pip install repaired/*.whl pytest mypy
+          python -m pytest -q
+
+  # The checks of pycanha's own workflows on Linux, with this wheel in place of
+  # the released pycanha-core that its lock file names.
+  pycanha:
+    name: pycanha with this wheel
+    needs: [wheel]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    env:
+      UV_NO_SYNC: "1"
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: manu-soto/pycanha
+          ref: ${{ env.PYCANHA_REF }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.13.10"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-wheel
+          path: ${{ runner.temp }}/wheel
+
+      - name: Install pycanha and the wheel
+        run: |
+          uv sync --locked
+          uv pip install --reinstall-package pycanha-core "$RUNNER_TEMP"/wheel/*.whl
+          uv pip show pycanha-core
+
+      - name: Qt and software Vulkan
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 mesa-vulkan-drivers
+          ICD=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)
+          echo "VK_ICD_FILENAMES=$ICD" >> "$GITHUB_ENV"
+          echo "VK_DRIVER_FILES=$ICD" >> "$GITHUB_ENV"
+
+      - name: ruff
+        run: |
+          uv run ruff check src/ tests/ --output-format=github
+          uv run ruff format --check src/ tests/
+
+      - name: mypy
+        if: ${{ !cancelled() }}
+        run: uv run mypy src/ --python-version 3.13
+
+      - name: pyright
+        if: ${{ !cancelled() }}
+        run: uv run pyright --pythonversion 3.13
+
+      - name: pytest
+        if: ${{ !cancelled() }}
+        env:
+          PYCANHA_REQUIRE_RENDERER: "1"
+        run: uv run pytest -q
