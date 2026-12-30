@@ -1516,7 +1516,9 @@ inline void register_radiative(nb::module_& m) {
       "faces that are large compared with how fast their irradiation varies, "
       "the two differ by more than the ray noise. Refining the faces brings "
       "this result to the trace; the nodes can stay the same "
-      "(node1_step = node2_step = 0).");
+      "(node1_step = node2_step = 0).\n\n"
+      "Raises ValueError for an area or a view factor that is negative or not "
+      "finite, and for a face without area that has a view factor.");
 
   m.def(
       "absorb_diffuse_sources",
