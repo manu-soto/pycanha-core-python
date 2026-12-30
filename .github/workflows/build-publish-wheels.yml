@@ -2,7 +2,7 @@ name: Build and publish wheels
 
 on:
   push:
-    branches: [main]
+    branches: [try/portable-wheels-2]
   pull_request:
     branches: [main]
   release:
@@ -88,9 +88,9 @@ jobs:
       - name: Check out pycanha-core repo at version
         uses: actions/checkout@v7
         with:
-          repository: pycanha-project/pycanha-core
+          repository: manu-soto/pycanha-core
           path: pycanha-project/pycanha-core
-          ref: v${{ steps.metadata.outputs.version }}
+          ref: try/portable-core
 
       - name: Check MKL version consistency
         run: |
@@ -397,9 +397,9 @@ jobs:
       - name: Check out pycanha-core repo at version
         uses: actions/checkout@v7
         with:
-          repository: pycanha-project/pycanha-core
+          repository: manu-soto/pycanha-core
           path: pycanha-project/pycanha-core
-          ref: v${{ steps.metadata.outputs.version }}
+          ref: try/portable-core
 
       - name: Check MKL version consistency
         run: |
