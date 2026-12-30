@@ -144,13 +144,15 @@ inline void register_conduction(nb::module_& m) {
               "Where an in-plane conductance formula reads the conductivity "
               "(ConductivityMean).")
       .def_rw("cut_face_pair_links", &cond::TmmBuildOptions::cut_face_pair_links,
-              "Keep the in-plane conductors of face pairs that a cut leaves in "
-              "part: each one is taken over the part of the shared edge that "
-              "both face pairs still border, between references moved as far "
-              "as the cut moves each face pair's centroid. Off (the default), "
-              "they are removed. Either way a face pair cut away completely has "
-              "none. Applies to build_tmm_from_gmm, which has the cut "
-              "triangulation; build_network_part, given fractions and "
+              "How the in-plane conductors of face pairs that a cut leaves in "
+              "part are taken. Off (the default): from the far fields of what "
+              "the cut keeps of the two face pairs, as ESATAN-TMS does. On: "
+              "the conductor of the whole face pairs in proportion to an "
+              "estimate over the part of the shared edge that both still "
+              "border, between references moved as far as the cut moves each "
+              "face pair's centroid. Either way a face pair cut away "
+              "completely has none. Applies to build_tmm_from_gmm, which has "
+              "the cut triangulation; build_network_part, given fractions and "
               "centroids alone, removes them.")
       .def_rw("cut_area_samples", &cond::TmmBuildOptions::cut_area_samples,
               "How the area of a face pair that a cut leaves in part is "
