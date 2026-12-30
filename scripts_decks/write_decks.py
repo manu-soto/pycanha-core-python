@@ -25,7 +25,7 @@ def one_way():
     tmm.one_way_couplings.add_coupling(1, 2, 0.08)
     tmm.one_way_couplings.add_coupling(2, 3, 0.04)
     params = tmm.parameters
-    for name, value in (("COND", 0.6), ("QI1", 2.5), ("n", 3), ("title", "it's a test")):
+    for name, value in (("COND", 0.6), ("QI1", 2.5), ("n", 3.0), ("count", 7), ("title", "it's a test")):
         params.add_parameter(name, value)
     tmm.add_time_variable("low", [0.0, 1200.0, 4000.0], [0.5, 3.0, 1.0], INTER.NEAREST_LOWER)
     tmm.add_time_variable("up", [0.0, 1200.0, 4000.0], [0.5, 3.0, 1.0], INTER.NEAREST_UPPER)
