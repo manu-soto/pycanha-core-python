@@ -14,8 +14,8 @@ permissions:
 
 env:
   CORE_REPOSITORY: manu-soto/pycanha-core
-  CORE_REF: manu-0.25-29
-  PYCANHA_REF: checks/manu
+  CORE_REF: checks/seventh
+  PYCANHA_REF: checks/seventh
   CC: gcc-15
   CXX: g++-15
 
