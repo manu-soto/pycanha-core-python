@@ -13,7 +13,7 @@ permissions:
 
 env:
   CORE_REPOSITORY: manu-soto/pycanha-core
-  CORE_REF: manu-0.25-28
+  CORE_REF: manu-0.25-29
   CC: gcc-15
   CXX: g++-15
 
