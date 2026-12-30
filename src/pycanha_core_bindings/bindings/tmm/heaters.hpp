@@ -207,9 +207,10 @@ inline void register_heaters(nb::module_ &m) {
       .def(nb::init<ThermalMathematicalModel &>(), "model"_a, "Copy the state of `model`.")
       .def("restore", &pycanha::ModelState::restore, "model"_a,
            "Put the values back in the model they were copied from. Unlike a value set by hand this "
-           "removes no formula and does not change who made the value. A heater or a parameter defined "
-           "since keeps its own. Raises ValueError, and changes nothing, for another model or after a node or a "
-           "coupling was added, removed or moved.");
+           "removes no formula, and the value is again of who made it then, so the geometry or the orbital "
+           "loads may write theirs again. A value that a compiled formula of a generator or a file gives now keeps its maker, and a heater or "
+           "a parameter defined since its own. Raises ValueError, and changes nothing, for another model "
+           "or after a node or a coupling was added, removed or moved.");
 }
 
 } // namespace pycanha::bindings::tmm
