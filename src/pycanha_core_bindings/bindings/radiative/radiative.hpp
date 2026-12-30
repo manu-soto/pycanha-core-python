@@ -1666,10 +1666,14 @@ inline void register_radiative(nb::module_& m) {
       "or exchange result stores — canonicalised into the upper triangle. It "
       "is a plain sum: there is no area weighting to apply, and applying one "
       "anyway yields a dimensionally meaningless m^4 matrix that still solves "
-      "and still looks plausible. To condense an INTENSIVE matrix, scale its "
-      "rows by the face areas first. The virtual bucket columns are DROPPED "
-      "(they have no column label); use the row/column overload to map a "
-      "bucket to a real node.");
+      "and still looks plausible. An INTENSIVE matrix is made extensive first: "
+      "the factors of gebhart_factors() with row i times A_i eps_i. Every "
+      "entry is summed, so a pair stored in both triangles counts twice: a "
+      "full matrix, such as that of the Gebhart factors, gives its upper "
+      "triangle only "
+      "(gebhart_node_factors() gives the node couplings directly). The "
+      "virtual bucket columns are DROPPED (they have no column label); use the "
+      "row/column overload to map a bucket to a real node.");
 
   m.def(
       "aggregate_matrix",

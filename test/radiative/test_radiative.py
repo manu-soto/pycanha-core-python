@@ -230,6 +230,24 @@ class TestAggregation:
         )
         assert out.intra_node_total == pytest.approx(0.25)
 
+    def test_gebhart_factors_condense_as_the_documentation_says(self):
+        # Two infinite parallel plates of 1 m^2, F = 1, emissivities 0.8 and
+        # 0.5: GR = 1 / (1 / 0.8 + 1 / 0.5 - 1).
+        expected = 1.0 / (1.0 / 0.8 + 1.0 / 0.5 - 1.0)
+        areas = np.ones(2)
+        emissivity = np.array([0.8, 0.5])
+        node_numbers = np.array([10, 20], dtype=np.int32)
+        view_factors = _csr([[0.0, 1.0], [0.0, 0.0]])
+
+        factors = rad.gebhart_factors(view_factors, emissivity, areas)
+        full = (areas * emissivity)[:, None] * _densify(factors)
+        out = rad.aggregate_matrix(_csr(np.triu(full)), node_numbers)
+        assert _densify(out.matrix)[0, 1] == pytest.approx(expected)
+        direct = rad.gebhart_node_factors(
+            view_factors, emissivity, node_numbers, areas
+        )
+        assert _densify(direct)[0, 1] == pytest.approx(expected)
+
     def test_aggregate_matrix_canonicalises_into_the_upper_triangle(self):
         # Node numbers are assigned independently of slot numbering, so the
         # face pair (0, 1) lands on the node pair (1, 0) and has to be flipped.
