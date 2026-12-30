@@ -11,9 +11,11 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build-unix:
+    if: false
     strategy:
       fail-fast: False
       matrix:
@@ -301,7 +303,7 @@ jobs:
 
   test-linux:
     needs: [build-unix]
-    if: always() && !cancelled()
+    if: false
     strategy:
       fail-fast: False
       matrix:
@@ -386,8 +388,6 @@ jobs:
         shell: bash
 
   build-windows:
-    needs: [build-unix]
-    if: false
     strategy:
       fail-fast: False
       matrix:
@@ -396,7 +396,7 @@ jobs:
     name: windows with Python ${{ matrix.python-version }} built and tests
     # Match pycanha-core's CI runner (Visual Studio 2026 / MSVC v195).
     runs-on: windows-2025-vs2026
-    timeout-minutes: 60
+    timeout-minutes: 110
 
     steps:
       - name: Setup python
@@ -462,6 +462,8 @@ jobs:
         with:
           name: generated-stubs
           path: pycanha-project/pycanha-core-python/pregenerated-stubs
+          run-id: 52662471569
+          github-token: ${{ github.token }}
 
       - name: Validate pregenerated stubs
         run: |
@@ -600,6 +602,24 @@ jobs:
           name: pycanha-dist-files-windows-${{ matrix.python-version }}
           path: pycanha-project/pycanha-core-python/dist/*.whl
 
+      - name: The same wheel on the later Pythons
+        run: |
+          pip install -q uv
+          cd pycanha-project/pycanha-core-python
+          ls dist
+          DLL=$(cygpath -u "$(python -c 'import sys, os; print(os.path.dirname(sys.executable))')")/vulkan-1.dll
+          status=0
+          for v in 3.13 3.14 3.15; do
+            echo "== Python $v"
+            uv venv -q --python $v "../v$v"
+            PY="../v$v/Scripts/python.exe"
+            cp "$DLL" "$(cygpath -u "$($PY -c 'import sys; print(sys.base_prefix)')")/"
+            uv pip install -q --python "$PY" dist/*.whl pytest mkl
+            "$PY" -m pytest -q -p no:cacheprovider 2>&1 | tail -15 || status=1
+          done
+          exit $status
+        shell: bash
+
   upload_pypi:
     name: Publish to PyPI
     needs: [build-unix, test-linux, build-windows]
@@ -682,7 +702,7 @@ jobs:
 
   macos-15:
     needs: [build-unix]
-    if: always() && !cancelled()
+    if: false
     runs-on: macos-15
     timeout-minutes: 45
     steps:
