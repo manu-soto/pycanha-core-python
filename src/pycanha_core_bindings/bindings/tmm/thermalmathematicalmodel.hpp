@@ -512,8 +512,13 @@ inline void register_thermal_mathematical_model(nb::module_ &m) {
           [](ThermalMathematicalModel &self) -> double & { return self.time; },
           [](ThermalMathematicalModel &self, double value) {
             self.time = value;
+            // What a formula reads as "time", which a solver keeps up to date.
+            if (self.parameters().is_internal_parameter("time")) {
+              self.parameters().set_internal_parameter("time", value);
+            }
           },
-          nb::rv_policy::reference_internal, "Current simulation time [s].")
+          nb::rv_policy::reference_internal,
+          "Current simulation time [s], also in the formulas applied from now on.")
       .def_prop_ro(
           "network",
           [](ThermalMathematicalModel &self) -> ThermalNetwork & {

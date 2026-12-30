@@ -33,6 +33,20 @@ def tmm_with_params():
     return tmm
 
 
+@pytest.mark.parametrize("compiled", [False, True])
+def test_the_time_given_to_a_model_reaches_its_formulas(tmm_with_params, compiled):
+    tmm = tmm_with_params
+    tmm.formulas.add_formula(tmm.formulas.create_formula(Entity.qi(tmm.network, 1), "2.0 * time"))
+    tmm.formulas.apply_formulas()
+    assert tmm.nodes.get_qi(1) == 0.0
+    if compiled:
+        tmm.formulas.compile_formulas()
+    tmm.time = 5.0
+    tmm.formulas.apply_formulas()
+    assert tmm.time == 5.0
+    assert tmm.nodes.get_qi(1) == 10.0
+
+
 class TestExpressionFormula:
     def test_a_parameter(self, tmm_with_params):
         tmm = tmm_with_params

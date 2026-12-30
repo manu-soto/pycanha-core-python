@@ -310,6 +310,41 @@ class TestNumbersAbove32Bits:
             model.nodes.get_values(tmm.NodeAttribute.C, np.array([2, 1], dtype=np.int16)), [4.0, 3.0]
         )
 
+    def test_node_numbers_and_submodels_are_not_rounded(self):
+        """Node 1.7 is not node 1, nor submodel 1.6 submodel 1."""
+        model = _model_with_nodes([1, 2])
+        model.add_submodel("panel")
+        model.add_nodes(np.array([1]), submodel=1)
+        temperature = tmm.NodeAttribute.T
+        before = model.nodes.get_values(temperature, np.array([1, 2]))
+        one = np.array([99.0])
+        for numbers, keywords, named in (
+            (np.array([1.7]), {}, "1.7"),
+            (np.array([1.7], dtype=np.float32), {}, "1.7"),
+            (np.array([1.5], dtype=np.float16), {}, "1.5"),
+            (np.array([-(2.0**70)]), {}, "integers"),
+            (np.array([2**63 + 1], dtype=np.uint64), {}, "9223372036854775809"),
+            (np.array([1]), {"submodel": np.array([1.6])}, "1.6"),
+        ):
+            with pytest.raises(ValueError, match=named):
+                model.nodes.set_values(temperature, numbers, one, **keywords)
+        with pytest.raises(ValueError, match="2.5"):
+            model.add_nodes(np.array([2.5]))
+        with pytest.raises(ValueError, match="1.9"):
+            model.conductive_couplings.add_couplings(np.array([1.9]), np.array([2]), one)
+        with pytest.raises(ValueError, match="1.9"):
+            model.conductive_couplings.get_values(np.array([1]), np.array([1.9]))
+        assert model.nodes.num_nodes == 3
+        np.testing.assert_array_equal(
+            model.nodes.get_values(temperature, np.array([1, 2])), before
+        )
+        # Whole numbers read as floats are the nodes they name.
+        for value, dtype in enumerate((np.float64, np.float32, np.float16, np.longdouble)):
+            numbers = np.array([1, 2], dtype=dtype)
+            report = model.nodes.set_values(temperature, numbers, np.array([5.0, value]))
+            assert report.accepted == 2
+            assert model.nodes.get_T(2) == value
+
     @pytest.mark.parametrize("matrices", [False, True])
     def test_append_rejects_an_index_that_does_not_fit(self, matrices):
         """Internal indices are 32-bit: a wider one rejects the whole call."""

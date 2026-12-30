@@ -274,7 +274,8 @@ inline void register_solver_base(nb::module_ &m) {
                    nb::sig("def retracer(self) -> Retracer | None"),
                    "The attached retracer, or None.")
       .def_prop_ro("converged", &Solver::converged,
-                   "The last solve() converged in every iteration loop.")
+                   "The last solve() converged in every iteration loop. False after a "
+                   "solve() that was refused, and from initialize() to the next solve().")
       .def(
           "report", [](const Solver &self) -> SolverReport { return self.report(); },
           "A copy of what the last solve() did; initialize() clears it.")
