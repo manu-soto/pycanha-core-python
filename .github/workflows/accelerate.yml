@@ -1,0 +1,14 @@
+name: accelerate
+on:
+  push:
+    branches: [checks/accelerate]
+permissions:
+  contents: read
+jobs:
+  pivots:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: clang++ -std=c++20 -O1 probe/pivots.cpp -framework Accelerate -o pivots
+      - run: ./pivots
