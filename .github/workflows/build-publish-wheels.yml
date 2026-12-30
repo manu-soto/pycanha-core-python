@@ -23,7 +23,7 @@ jobs:
 
     name: ${{ matrix.os }} with Python ${{ matrix.python-version }} built and tests
     # Match pycanha-core's CI runners: ubuntu-26.04 / macos-26 (windows uses its own job).
-    runs-on: ${{ matrix.os == 'ubuntu' && 'ubuntu-26.04' || 'macos-26' }}
+    runs-on: ${{ matrix.os == 'ubuntu' && 'ubuntu-26.04' || 'macos-latest' }}
     # The Linux wheel is built on glibc 2.28, so that it installs on every
     # distribution from there on: RHEL 8, Debian 10, Ubuntu 20.04. It is tested
     # outside, in test-linux. The image brings GCC 14, patchelf and auditwheel.
@@ -269,6 +269,27 @@ jobs:
           name: pycanha-dist-files-${{ matrix.os }}-${{ matrix.python-version }}
           path: pycanha-project/pycanha-core-python/dist/*.whl
 
+      - name: The kernels, with and without the deployment target
+        if: matrix.os == 'macos'
+        run: |
+          sw_vers; clang --version
+          mkdir -p pycanha-project/pycanha-core-python/dist-metallib
+          for m in $(find ~/.conan2/p/b -name '*.metallib'); do
+            n=$(basename "$m" .metallib)
+            cp "$m" "pycanha-project/pycanha-core-python/dist-metallib/$n-target14.metallib"
+            env -u MACOSX_DEPLOYMENT_TARGET xcrun metal -Wno-unused-variable -c "${m%.metallib}.metal" -o /tmp/k.air
+            env -u MACOSX_DEPLOYMENT_TARGET xcrun metallib /tmp/k.air -o "pycanha-project/pycanha-core-python/dist-metallib/$n-plain.metallib"
+          done
+          mkdir /tmp/x && unzip -q pycanha-project/pycanha-core-python/dist/*.whl -d /tmp/x
+          find /tmp/x -name '*.so' -exec vtool -show-build {} \; -exec otool -L {} \;
+        shell: bash
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.os == 'macos'
+        with:
+          name: metallibs
+          path: pycanha-project/pycanha-core-python/dist-metallib/
+
       - name: Upload sdist
         if: matrix.os == 'ubuntu' && matrix.python-version == '3.12'
         uses: actions/upload-artifact@v7
@@ -278,6 +299,7 @@ jobs:
 
   test-linux:
     needs: [build-unix]
+    if: always() && !cancelled()
     strategy:
       fail-fast: False
       matrix:
@@ -352,6 +374,7 @@ jobs:
 
   build-windows:
     needs: [build-unix]
+    if: always() && !cancelled()
     strategy:
       fail-fast: False
       matrix:
@@ -643,3 +666,100 @@ jobs:
         run: |
           echo "Build requested for https://app.readthedocs.org/projects/$RTD_PROJECT_SLUG/builds/"
           echo "Version URL: https://app.readthedocs.org/projects/$RTD_PROJECT_SLUG/version/$VERSION_SLUG/"
+
+  distributions:
+    needs: [build-unix]
+    if: always() && !cancelled()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: pycanha-dist-files-ubuntu-3.12
+          path: wheel
+      - name: Old distributions, without Vulkan
+        if: always()
+        run: |
+          pip install -q uv
+          UV=$(command -v uv)
+          for spec in "rockylinux:8 3.12" "ubuntu:22.04 3.13" "debian:12 3.12" "rockylinux:9 3.15"; do
+            set -- $spec
+            echo "::group::$1 with Python $2"
+            docker run --rm -v "$UV:/usr/local/bin/uv:ro" -v "$PWD:/w:ro" \
+              -e UV_PYTHON_DOWNLOADS=automatic "$1" bash -c "
+                uv venv -q --python $2 /v &&
+                uv pip install -q --python /v/bin/python /w/wheel/*.whl pytest &&
+                ldd --version | head -1 &&
+                mkdir -p /a/b/c && cp -r /w/test /a/b/c/test && cd /a/b/c/test &&
+                /v/bin/python -m pytest -q -p no:cacheprovider --ignore=radiative . 2>&1 | grep -E 'passed|failed|FAILED'" || echo "::error::$1 $2 failed"
+            echo "::endgroup::"
+          done
+      - name: Software Vulkan of each distribution
+        if: always()
+        run: |
+          UV=$(command -v uv)
+          cat > /tmp/vk.py <<'P'
+          import pycanha_core as pcc
+          rad = pcc.radiative
+          print("AVAILABLE", rad.is_available(), [(d.name, d.ray_tracing) for d in rad.enumerate_devices()])
+          P
+          APT="export DEBIAN_FRONTEND=noninteractive; apt-get update -q && apt-get install -yq mesa-vulkan-drivers"
+          DNF="dnf install -yq mesa-vulkan-drivers vulkan-loader"
+          for spec in "ubuntu:22.04|$APT" "debian:12|$APT" "debian:13|$APT" "ubuntu:24.04|$APT" \
+                      "rockylinux:8|$DNF" "rockylinux:9|$DNF" "rockylinux/rockylinux:10|$DNF"; do
+            image=${spec%%|*}; install=${spec#*|}
+            echo "::group::$image"
+            docker run --rm -v "$UV:/usr/local/bin/uv:ro" -v "$PWD:/w:ro" -v /tmp/vk.py:/vk.py:ro "$image" bash -c "
+                ($install) > /tmp/log 2>&1 || tail -5 /tmp/log
+                (dpkg -s mesa-vulkan-drivers 2>/dev/null || rpm -qi mesa-vulkan-drivers) | grep -i ^version
+                uv venv -q --python 3.12 /v &&
+                uv pip install -q --python /v/bin/python /w/wheel/*.whl pytest &&
+                export VK_DRIVER_FILES=\$(ls /usr/share/vulkan/icd.d/lvp_icd*.json) VK_ICD_FILENAMES=\$(ls /usr/share/vulkan/icd.d/lvp_icd*.json) &&
+                /v/bin/python /vk.py 2>&1 | tail -2
+                mkdir -p /a/b/c && cp -r /w/test /a/b/c/test && cd /a/b/c/test &&
+                /v/bin/python -m pytest -q -p no:cacheprovider radiative 2>&1 | grep -E 'passed|failed|FAILED'" || true
+            echo "::endgroup::"
+          done
+
+  macos-15:
+    needs: [build-unix]
+    if: always() && !cancelled()
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: pycanha-dist-files-macos-3.12
+          path: art
+      - uses: actions/download-artifact@v8
+        with:
+          name: metallibs
+          path: art
+      - name: Load the kernels
+        run: |
+          sw_vers
+          cat > /tmp/load.swift <<'S'
+          import Foundation
+          import Metal
+          let device = MTLCreateSystemDefaultDevice()!
+          print(device.name)
+          for path in CommandLine.arguments.dropFirst() {
+              do {
+                  let library = try device.makeLibrary(URL: URL(fileURLWithPath: path))
+                  print("loads", path, library.functionNames)
+              } catch { print("FAILS", path, error) }
+          }
+          S
+          swift /tmp/load.swift $(find art -name '*.metallib' | sort)
+      - name: Tests
+        if: always()
+        run: |
+          pip install -q uv
+          for v in 3.12 3.15; do
+            uv venv -q --python $v /tmp/v$v
+            uv pip install -q --python /tmp/v$v/bin/python $(find art -name '*.whl') pytest
+            echo "== Python $v"
+            (cd test && /tmp/v$v/bin/python -m pytest -q -p no:cacheprovider . 2>&1 | grep -E "passed|failed|FAILED") || true
+          done
