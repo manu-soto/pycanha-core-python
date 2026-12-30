@@ -1,0 +1,59 @@
+name: Decks
+
+# The decks that pycanha writes of small models, with pycanha's own solutions
+# of them. A push to checks/decks starts it.
+
+on:
+  push:
+    branches: [checks/decks]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PYCANHA_REF: 11dc6275c1fdc6519d68cf05025cd23a2aeea9fc
+  WHEEL_RUN: "52690854489"
+
+jobs:
+  decks:
+    name: Decks of small models
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: here
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: manu-soto/pycanha
+          ref: ${{ env.PYCANHA_REF }}
+          path: pycanha
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.13.10"
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-wheel
+          path: ${{ runner.temp }}/wheel
+          run-id: ${{ env.WHEEL_RUN }}
+          github-token: ${{ github.token }}
+      - name: Install
+        working-directory: pycanha
+        run: |
+          uv sync --locked
+          uv pip install --reinstall-package pycanha-core "$RUNNER_TEMP"/wheel/*.whl
+      - name: Write and solve
+        working-directory: pycanha
+        run: uv run --no-sync python ../here/scripts_decks/write_decks.py ../decks
+      - uses: actions/upload-artifact@v7
+        with:
+          name: decks
+          path: decks
+          retention-days: 3
